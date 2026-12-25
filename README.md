@@ -1,5 +1,7 @@
 # Dirt Town macOS loader — arm64 prototype
 
+[MIT License](LICENSE) · Includes SDK and example code from [veilednet/DirtTownModLoader](https://github.com/veilednet/DirtTownModLoader) under its [original MIT notice](upstream/LICENSE).
+
 Native plugin host for Apple Silicon. **Not an AutoDump port.** The loader runs compiled dylibs in a test executable. No Dirt Town engine adapter exists yet. The stock game does not export the cooperative test interface. A successful `MLBind()` means that a table is present, not that game events work.
 
 ## Build and verify
