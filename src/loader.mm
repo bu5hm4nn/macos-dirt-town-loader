@@ -98,6 +98,33 @@ int subscribe(const char* id, int event, void* fn) {
     else return 0;
     return 1;
 }
+// Use the main Mach-O image's UUID, not a Steam branch or a stale run log.
+// This identifies a build; it does not certify any engine interface.
+void identify(MLApi& a) {
+    auto h = reinterpret_cast<const mach_header_64*>(a.game);
+    if (!h || h->magic != MH_MAGIC_64 || h->cputype != CPU_TYPE_ARM64) return;
+    auto p = reinterpret_cast<const uint8_t*>(h + 1);
+    size_t left = h->sizeofcmds;
+    for (uint32_t i = 0; i < h->ncmds && left >= sizeof(load_command); ++i) {
+        load_command cmd;
+        memcpy(&cmd, p, sizeof cmd);
+        if (cmd.cmdsize < sizeof cmd || cmd.cmdsize > left) return;
+        if (cmd.cmd == LC_UUID && cmd.cmdsize == sizeof(uuid_command)) {
+            uuid_command uuid;
+            memcpy(&uuid, p, sizeof uuid);
+            NSString* key = [[NSUUID alloc] initWithUUIDBytes:uuid.uuid].UUIDString;
+            if ([key isEqualToString:@"CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB"]) {
+                a.game_id = "8bc760ee0dcf";
+                a.game_version = "0.2.0";
+            }
+            logLine("loader", "arm64 uuid=%s game=%s version=%s", key.UTF8String,
+                    *a.game_id ? a.game_id : "unknown", *a.game_version ? a.game_version : "unknown");
+            return;
+        }
+        p += cmd.cmdsize;
+        left -= cmd.cmdsize;
+    }
+}
 void setupApi() {
     auto& a = state().api;
     a.version = ML_API_VERSION;
@@ -107,6 +134,7 @@ void setupApi() {
         if (h && h->filetype == MH_EXECUTE) { a.game = (uint8_t*)h; break; }
     }
     a.game_id = a.game_version = a.steam_branch = "";
+    identify(a);
     a.Log = logLine;
     a.Subscribe = subscribe;
     a.Setting = setting;

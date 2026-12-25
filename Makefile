@@ -13,9 +13,9 @@ build/libdtm.dylib: src/loader.mm $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -dynamiclib -fobjc-arc -framework Foundation $< -o $@
 
-build/mods/hello/hello.dylib: examples/hello.cpp $(HEADERS)
+build/mods/hello/hello.dylib: examples/hello.cpp examples/panel.mm $(HEADERS)
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) -dynamiclib $< -o $@
+	$(CXX) $(FLAGS) -dynamiclib -fobjc-arc -framework AppKit examples/hello.cpp examples/panel.mm -o $@
 
 build/mods/hello/mod.toml: examples/mod.toml
 	mkdir -p $(@D)

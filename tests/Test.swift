@@ -28,6 +28,7 @@ func run(_ host: String = "host", mod: String = "hello", extra: [String] = [], e
     return lines
 }
 let plain = try run("plain")
+check(plain.contains("game=unknown version=unknown") && !plain.contains("Metal HUD requested"), plain)
 check(plain.contains("hello; tick=0 frame=0") && !plain.contains("tick 42"), plain)
 check(try String(contentsOf: ini, encoding: .utf8) == "greeting = welcome\n", "Missing setting")
 try "# keep\nother = 3\ngreeting = hi\n".write(to: ini, atomically: true, encoding: .utf8)

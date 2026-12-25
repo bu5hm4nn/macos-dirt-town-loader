@@ -1,4 +1,5 @@
 #include "modloader.h"
+void showDiagnostics(const MLApi*);
 static const MLApi* ml;
 static void tick(uintptr_t site) { ml->Log("hello", "tick %zu", (size_t)site); }
 static void frame(uintptr_t site) {
@@ -13,5 +14,6 @@ ML_MAC_INIT {
     ml->Log("hello", "%s; tick=%d frame=%d", greeting,
             ml->Subscribe("hello", ML_TICK, (void*)tick),
             ml->Subscribe("hello", ML_FRAME, (void*)frame));
+    showDiagnostics(ml);
     return 1;
 }

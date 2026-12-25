@@ -12,7 +12,7 @@ make test
 
 This builds `build/libdtm.dylib`, `build/mods/hello/hello.dylib` and two small executables. Tests use a temporary mods directory, not Steam. Expected rejection cases print launcher errors. `build/host` supplies synthetic callbacks, **not** a game site or a valid ImGui context. `build/plain` has no bridge. Do not use either fixture to run real gameplay mods.
 
-## Optional local smoke test (not verified with Steam)
+## Optional local smoke test (direct launch may restart under Steam)
 
 Close the game first. With Steam running, from this repo:
 
@@ -25,7 +25,7 @@ This directly starts `~/Library/Application Support/Steam/steamapps/common/Dirt 
 
 Native plugins have your account's privileges and can crash the process. Use only locally reviewed binaries. No sandbox, crash isolation or hot unload. The launcher loads only named IDs in order, not everything in `mods/`. Keep `--root` pointed at a dedicated trusted directory; if omitted it defaults to the executable's parent. This argument redirects loader files only; plugin-relative paths still use the game's working directory.
 
-### Steam launch options (experimental)
+### Steam launch options (tested on macOS with build 8bc760ee0dcf)
 
 Direct launch previously initialized the plugin but Steam restarted the game without it. To test a Steam-managed launch, substitute the absolute build directory in both places below. Preserve any previous launch options before testing:
 
@@ -34,6 +34,12 @@ Direct launch previously initialized the plugin but Steam restarted the game wit
 ```
 
 The native launcher validates the expanded game executable, forwards trailing arguments without shell evaluation, and keeps inherited libraries for that launch. The test fixture exercises argument forwarding, not Steam's macOS `%command%` expansion. Verify both a new log entry and that the **final** game process still maps `libdtm.dylib` and `hello.dylib`. Restore the old launch options to remove the wrapper.
+
+### Native diagnostics
+
+The loader recognizes the arm64 main executable UUID `CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB` as Dirt Town 0.2.0 (`8bc760ee0dcf`), checked against the native run log. Other UUIDs keep both fields empty. This is a build lookup, not an integrity check. `engine` stays zero.
+
+On recognized builds, `hello` adds a click-through AppKit child panel at the top left and requests Apple's Metal performance HUD for that process. The panel is not ImGui. The HUD, if displayed, reports graphics statistics, not simulation ticks. Neither facility provides vehicle information. Remove the Steam wrapper to launch normally. Close the game before rebuilding loaded libraries.
 
 ## Porting a plugin
 
@@ -49,7 +55,7 @@ Target: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTo
 | `Setting`, `SetSetting` | Declared keys only; flat `mod_configs/<id>.ini`, defaults in memory, atomic writes. Reads hit disk; avoid in hot loops. |
 | `Subscribe` | Init only, matching ID and declared event. `ML_TICK` and `ML_FRAME` require a cooperating host; other events return 0. |
 | `ImGui` | Only during a bridged frame with a provider. No game context currently. |
-| `game_id`, `game_version`, `steam_branch`, `engine` | Empty strings, engine 0 (unverified) |
+| `game_id`, `game_version`, `steam_branch`, `engine` | UUID-based ID and version for known builds; branch empty, engine 0 |
 | `Session`, `Simulator` | Unknown authority: reports non-host session with player -1, simulator -1. Not real multiplayer detection. |
 | Keys, HUD, mouse, site queries, Luau, `HookCall` | Unavailable: zero/null/no-op; toast logged only. No code patching. |
 
