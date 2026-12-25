@@ -1,6 +1,6 @@
 CXX := xcrun --sdk macosx clang++
 FLAGS := -arch arm64 -std=c++17 -Wall -Wextra -O2 -Iinclude
-HEADERS := include/modloader.h upstream/modloader.h include/bridge.h
+HEADERS := include/modloader.h upstream/modloader.h include/bridge.h include/dtm_fleet.h
 SWIFTC := xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 -O
 .PHONY: all test
 all: build/dtm build/libdtm.dylib build/mods/hello/hello.dylib build/mods/hello/mod.toml

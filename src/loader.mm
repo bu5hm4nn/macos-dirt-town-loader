@@ -25,6 +25,7 @@ struct State {
     std::map<string,Mod> mods;
     string initializing;
     DTMBridge bridge{};
+    const DTMFleetV1* fleet = nullptr;
     std::vector<DTMSiteCallback> ticks, frames;
     MLApi api{};
 };
@@ -201,6 +202,9 @@ extern "C" const MLApi* ModLoaderApi(int version) {
     auto& api = state().api;
     return version >= 1 && version <= api.version ? &api : nullptr;
 }
+const DTMFleetV1* DTMGetFleetApi(uint32_t version) {
+    return version == DTM_FLEET_VERSION ? state().fleet : nullptr;
+}
 void DTMTick(uintptr_t site) { for (auto fn : state().ticks) fn(site); }
 void DTMFrame(uintptr_t site) {
     if (inFrame) return;
@@ -234,7 +238,10 @@ __attribute__((constructor)) static void start() {
         auto host = reinterpret_cast<const DTMBridge*(*)()>(dlsym(RTLD_MAIN_ONLY, "DTMHostV1"));
         if (host) { if (auto b = host()) s.bridge = *b; }
         setupApi();
-        logLine("loader", "MLApi %d; engine=0 tick=%d frame=%d", ML_API_VERSION, s.bridge.tick, s.bridge.frame);
+        auto fleet = reinterpret_cast<DTMFleetGetter>(dlsym(RTLD_MAIN_ONLY, "DTMHostFleet"));
+        s.fleet = DTMFleetQuery(fleet);
+        logLine("loader", "MLApi %d; engine=0 tick=%d frame=%d fleet=%s", ML_API_VERSION,
+                s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
         for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
     }
 }

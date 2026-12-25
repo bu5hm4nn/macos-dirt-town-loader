@@ -74,6 +74,8 @@ For this style of plugin, pass `-include include/dtm_windows_entry.hpp` **only**
 
 ## What AutoDump needs next
 
+See the [proposed optional Fleet API](docs/fleet.md) for a portable interface to game-specific operations beyond MLApi. The API and cooperative provider discovery exist; live engine backends do not.
+
 AutoDump 0.8.0 declares `frame` and its Windows log shows a separate call hook. Ask its author which game operations that hook supplies, which SDK calls are required, and whether route/dispatch logic can be compiled independently of Windows input, rendering and game access. A compatible source header alone cannot provide these operations. No AutoDump code or assets are included.
 
 `include/bridge.h` is a proposed cooperative host contract. A real integration must provide valid site lifetimes and frame timing on the game thread, the matching ImGui context and allocators, and validated game-specific controls and session authority. The synthetic host proves only callback plumbing. Do not substitute a timer or pretend a render callback is a simulation step.

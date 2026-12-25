@@ -1,5 +1,5 @@
 #pragma once
-#include "modloader.h"
+#include "dtm_fleet.h"
 // Optional cooperative host interface, not part of the Windows plugin SDK.
 #ifdef __cplusplus
 extern "C" {
@@ -11,6 +11,9 @@ typedef struct DTMBridge {
     int (*imgui)(MLImGui*);
 } DTMBridge;
 const DTMBridge* DTMHostV1(void); // provided by a cooperating executable
+// Independent, optional cooperative backend. Does not change DTMBridge layout.
+const DTMFleetV1* DTMHostFleet(uint32_t version);
+const DTMFleetV1* DTMGetFleetApi(uint32_t version);
 void DTMTick(uintptr_t site);
 void DTMFrame(uintptr_t site);
 #ifdef __cplusplus
