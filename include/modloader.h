@@ -1,6 +1,10 @@
 #pragma once
 #include <stddef.h>
+#ifdef DTM_COMMUNITY_SDK
+#include "../upstream/community/modloader.h"
+#else
 #include "../upstream/modloader.h"
+#endif
 #ifdef __APPLE__
 #include <dlfcn.h>
 static inline const MLApi* MLBind(void) {

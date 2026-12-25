@@ -58,7 +58,16 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
             guard needs == [id + ".dylib"] || (windows && needs == [id + ".dll"]) else { throw error }
         case "game":
             guard try decode([String].self) == ["any"] else { throw error }
-        case "name", "description", "version", "author", "loader": _ = try decode(String.self)
+        case "loader":
+            // Community Loader 4.0.12 accepts veilednet's numbering through 4.1.x.
+            let version = try decode(String.self)
+            let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+            guard (2...3).contains(parts.count), parts.allSatisfy({ UInt($0) != nil }),
+                  let major = UInt(parts[0]), let minor = UInt(parts[1]),
+                  major < 4 || (major == 4 && minor <= 1) else {
+                throw LaunchError("\(id): unsupported loader requirement \(version) (expected up to 4.1.x)")
+            }
+        case "name", "description", "version", "author": _ = try decode(String.self)
         default: throw error
         }
     }

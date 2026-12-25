@@ -37,5 +37,13 @@ build/windows/hello.dylib: upstream/hello.cpp include/dtm_windows_entry.hpp $(HE
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -dynamiclib -include include/dtm_windows_entry.hpp $< -o $@
 
-test: all build/host build/plain build/test build/windows/hello.dylib
+build/community/hello.dylib: upstream/community/hello.cpp upstream/community/modloader.h include/dtm_windows_entry.hpp $(HEADERS)
+	mkdir -p $(@D)
+	$(CXX) $(FLAGS) -dynamiclib -DDTM_COMMUNITY_SDK -include include/dtm_windows_entry.hpp $< -o $@
+
+build/limits/hello.dylib: tests/limits.cpp $(HEADERS)
+	mkdir -p $(@D)
+	$(CXX) $(FLAGS) -dynamiclib $< -o $@
+
+test: all build/host build/plain build/test build/windows/hello.dylib build/community/hello.dylib build/limits/hello.dylib
 	./build/test

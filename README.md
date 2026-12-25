@@ -1,6 +1,8 @@
 # Dirt Town macOS loader — arm64 prototype
 
-[MIT License](LICENSE) · Includes SDK and example code from [veilednet/DirtTownModLoader](https://github.com/veilednet/DirtTownModLoader) under its [original MIT notice](upstream/LICENSE).
+**[Start here: setup for Windows mod authors and Mac testers](SETUP.md)**
+
+[MIT License](LICENSE) · Includes SDK and example code under the [veilednet notice](upstream/LICENSE) and [Community Loader notice](upstream/community/LICENSE).
 
 Native plugin host for Apple Silicon. **Not an AutoDump port.** The loader runs compiled dylibs in a test executable. No Dirt Town engine adapter exists yet. The stock game does not export the cooperative test interface. A successful `MLBind()` means that a table is present, not that game events work.
 
@@ -45,11 +47,11 @@ On recognized builds, `hello` adds a click-through AppKit child panel at the top
 
 ## Porting a plugin
 
-Target: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTownModLoader/tree/755ca042192628cfa3fc0e950d277897b008bcd5), **not** every Windows loader. `upstream/modloader.h` and `upstream/LICENSE` are the upstream C SDK and MIT notice. `include/modloader.h` adds macOS `MLBind()` and `ML_MAC_INIT`. Include via `-Iinclude`. See `examples/hello.cpp` and `examples/mod.toml`.
+Targets: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTownModLoader/tree/755ca042192628cfa3fc0e950d277897b008bcd5) and [Fabinext/DirtTownCommunityLoader v4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/tree/1e9b15215884f7d28344833bc27bb22cd4f28990). Both use MLApi v5. Define `DTM_COMMUNITY_SDK` to select the Community header in `upstream/community/`. `upstream/modloader.h` and `upstream/LICENSE` are the upstream C SDK and MIT notice. `include/modloader.h` adds macOS `MLBind()` and `ML_MAC_INIT`. Include via `-Iinclude`. See `examples/hello.cpp` and `examples/mod.toml`.
 
 ### Zero-edit reference port
 
-`make test` also compiles veilednet's **unchanged** `examples/code_mod/src/hello.cpp` and uses its **unchanged** `examples/code_mod/mod/mod.toml` (vendored as `upstream/hello.cpp` and `upstream/mod.toml`, covered by `upstream/LICENSE`). The cooperative host verifies initialization, `ML_TICK` registration and the `Ctrl+H` label. This does **not** verify the key press, vehicle lookup or HUD inside Dirt Town.
+`make test` also compiles veilednet's **unchanged** `examples/code_mod/src/hello.cpp` and uses its **unchanged** `examples/code_mod/mod/mod.toml` (vendored as `upstream/hello.cpp` and `upstream/mod.toml`, covered by `upstream/LICENSE`). It separately compiles the corresponding unmodified Community example against the Community header and loads it with that fork's original manifest. The cooperative host verifies initialization, `ML_TICK` registration and the `Ctrl+H` label for both. This does **not** verify the key press, vehicle lookup or HUD inside Dirt Town.
 
 ```sh
 make build/windows/hello.dylib
@@ -60,7 +62,7 @@ For this style of plugin, pass `-include include/dtm_windows_entry.hpp` **only**
 ### Native entry point
 
 1. Compile from source for macOS arm64; no Windows DLL translation. Replace the Windows process-attach entry point with `ML_MAC_INIT { ... }`. Return 1 on success, 0 to discard subscriptions. Keep initializers synchronous, short and independent of game startup. Never throw across callbacks.
-2. Package `mods/<id>/<id>.dylib` plus `mod.toml`. Use `needs = ["<id>.dylib"]`, `game = ["any"]` **only for build-independent code**. The launcher supports one dylib, optional `enabled`, `events` and string `[[setting]]` names/defaults. The native parser reads a TOML subset: one assignment per line, double-quoted JSON-compatible strings, single-line arrays of those strings, booleans, `#` comments and `[[setting]]` with `name`, `default`, optional `help`. Supported metadata: `name`, `version`, `author`, `description`, `loader`. Unknown fields, single-quoted or multiline strings and other tables are rejected. No dependency resolution or loader-version checks. Do not relabel build-specific plugins to force loading.
+2. Package `mods/<id>/<id>.dylib` plus `mod.toml`. Use `needs = ["<id>.dylib"]`, `game = ["any"]` **only for build-independent code**. The launcher supports one dylib, optional `enabled`, `events` and string `[[setting]]` names/defaults. The native parser reads a TOML subset: one assignment per line, double-quoted JSON-compatible strings, single-line arrays of those strings, booleans, `#` comments and `[[setting]]` with `name`, `default`, optional `help`. Supported metadata: `name`, `version`, `author`, `description`, `loader`. Unknown fields, single-quoted or multiline strings and other tables are rejected. No dependency resolution. Quoted numeric loader requirements `major.minor[.patch]` through 4.1.x are accepted per Community Loader v4.0.12; acceptance does not guarantee engine features. Do not relabel build-specific plugins to force loading.
 3. Use `MLBind()` and check each capability. On arm64, `game` points to a Mach-O header, not a PE image. The API table layout is shared at source level, not a promise of Windows binary compatibility. Never use Windows offsets or assumptions about `long`, calling conventions or object layouts.
 
 | MLApi v5 surface | Current behavior |

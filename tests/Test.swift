@@ -47,10 +47,26 @@ for (old, new) in [("true", "false"), ("hello.dylib", "hello.dll"), ("any", "win
     _ = try run(expected: 2)
 }
 _ = try run(mod: "../hello", expected: 2)
-let upstream = build.deletingLastPathComponent().appendingPathComponent("upstream/mod.toml")
-try Data(contentsOf: upstream).write(to: manifest, options: .atomic)
-try Data(contentsOf: build.appendingPathComponent("windows/hello.dylib")).write(to: folder.appendingPathComponent("hello.dylib"), options: .atomic)
-_ = try run(expected: 2)
-let windows = try run(extra: ["--windows-manifest"])
-check(windows.contains("ready: Ctrl+H says hello in a site") && windows.contains("hello: initialized"), windows)
-print("PASS: native launch, Steam arguments, binding, settings, dispatch, rejection cases and unchanged Windows hello")
+for version in ["4.0.12", "4.1", "4.1.1", "4.1.4", "4.2", "5.0", "4.x"] {
+    try original.replacingOccurrences(of: "loader = \"2.0\"", with: "loader = \"\(version)\"").write(to: manifest, atomically: true, encoding: .utf8)
+    let accepted = version.hasPrefix("4.0.") || version.hasPrefix("4.1")
+    let result = try run(expected: accepted ? 0 : 2)
+    if accepted { check(result.contains("hello: initialized"), result) }
+}
+func installFixture(_ name: String) throws {
+    try Data(contentsOf: build.appendingPathComponent("\(name)/hello.dylib")).write(to: folder.appendingPathComponent("hello.dylib"), options: .atomic)
+}
+try original.write(to: manifest, atomically: true, encoding: .utf8)
+try installFixture("limits")
+check(try run().contains("hello: initialized"), "Expected 32 subscribers per event")
+let upstream = build.deletingLastPathComponent().appendingPathComponent("upstream")
+for (fixture, path) in [("windows", "mod.toml"), ("community", "community/mod.toml")] {
+    try Data().write(to: ini, options: .atomic)
+    try Data(contentsOf: upstream.appendingPathComponent(path)).write(to: manifest, options: .atomic)
+    try installFixture(fixture)
+    _ = try run(expected: 2)
+    let result = try run(extra: ["--windows-manifest"])
+    check(result.contains("ready: Ctrl+H says hello in a site") && result.contains("hello: initialized"), result)
+    print("PASS: unchanged \(fixture) SDK example and manifest")
+}
+print("PASS: native launch, Steam arguments, binding, settings, dispatch, subscriber limits and version checks")

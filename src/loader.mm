@@ -97,8 +97,9 @@ int subscribe(const char* id, int event, void* fn) {
     if (!fn || !id || s.initializing.empty() || s.initializing != id) return 0;
     const Mod& m = s.mods.at(id);
     auto cb = reinterpret_cast<DTMSiteCallback>(fn);
-    if (event == ML_TICK && s.bridge.tick && m.tick) s.ticks.push_back(cb);
-    else if (event == ML_FRAME && s.bridge.frame && m.frame) s.frames.push_back(cb);
+    constexpr size_t maxSubscribers = 32; // per event in both reference loaders
+    if (event == ML_TICK && s.bridge.tick && m.tick && s.ticks.size() < maxSubscribers) s.ticks.push_back(cb);
+    else if (event == ML_FRAME && s.bridge.frame && m.frame && s.frames.size() < maxSubscribers) s.frames.push_back(cb);
     else return 0;
     return 1;
 }
