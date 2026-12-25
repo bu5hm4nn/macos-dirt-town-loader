@@ -23,7 +23,17 @@ int main(int argc, char** argv) {
     assert(!a->ImGui(&gui));
     assert(!a->SetSetting("hello", "bad", "x"));
     assert(!a->SetSetting("hello", "greeting", "x\ny"));
-    assert(a->SetSetting("hello", "greeting", "welcome"));
+    if (a->Setting("hello", "say hello", nullptr, 0)) {
+        char small[4];
+        assert(a->Setting("hello", "say hello", small, 4) == 6 && !strcmp(small, "Ctr"));
+        assert(a->KeyName("hello", "say hello", nullptr, 0) == 6);
+        assert(a->SetSetting("hello", "say hello", "PageDown or O"));
+        assert(a->KeyName("hello", "say hello", small, 4) == 4 && !strcmp(small, "PgD"));
+        assert(a->SetSetting("hello", "say hello", nullptr));
+        assert(a->Setting("hello", "say hello", small, 4) == 0 && !small[0]);
+    } else {
+        assert(a->SetSetting("hello", "greeting", "welcome"));
+    }
     auto tick = (DTMSiteCallback)dlsym(RTLD_DEFAULT, "DTMTick");
     auto frame = (DTMSiteCallback)dlsym(RTLD_DEFAULT, "DTMFrame");
     assert(tick && frame);

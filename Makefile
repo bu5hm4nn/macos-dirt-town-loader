@@ -9,7 +9,7 @@ build/dtm: src/Launch.swift
 	mkdir -p $(@D)
 	$(SWIFTC) $< -o $@
 
-build/libdtm.dylib: src/loader.mm $(HEADERS)
+build/libdtm.dylib: src/loader.mm src/key_name.hpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -dynamiclib -fobjc-arc -framework Foundation $< -o $@
 
@@ -33,5 +33,9 @@ build/test: tests/Test.swift
 	mkdir -p $(@D)
 	$(SWIFTC) $< -o $@
 
-test: all build/host build/plain build/test
+build/windows/hello.dylib: upstream/hello.cpp include/dtm_windows_entry.hpp $(HEADERS)
+	mkdir -p $(@D)
+	$(CXX) $(FLAGS) -dynamiclib -include include/dtm_windows_entry.hpp $< -o $@
+
+test: all build/host build/plain build/test build/windows/hello.dylib
 	./build/test

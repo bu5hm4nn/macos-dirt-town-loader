@@ -19,7 +19,7 @@ struct Plan: Encodable {
 }
 
 // A deliberately small TOML profile. Never silently skip an unsupported directive.
-func manifest(_ text: String, id: String, binary: URL) throws -> Plugin? {
+func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> Plugin? {
     var plugin = Plugin(id: id, path: binary.path)
     var headers = Set<String>()
     var settings = [[String: String]]()
@@ -54,7 +54,8 @@ func manifest(_ text: String, id: String, binary: URL) throws -> Plugin? {
         case "enabled": enabled = try decode(Bool.self)
         case "events": plugin.events = try decode([String].self)
         case "needs":
-            guard try decode([String].self) == [id + ".dylib"] else { throw error }
+            let needs = try decode([String].self)
+            guard needs == [id + ".dylib"] || (windows && needs == [id + ".dll"]) else { throw error }
         case "game":
             guard try decode([String].self) == ["any"] else { throw error }
         case "name", "description", "version", "author", "loader": _ = try decode(String.self)
@@ -62,7 +63,7 @@ func manifest(_ text: String, id: String, binary: URL) throws -> Plugin? {
         }
     }
     guard enabled else { return nil }
-    guard headers.isSuperset(of: ["game", "needs"]) else { throw LaunchError("\(id): missing game or needs") }
+    guard headers.contains("needs"), windows || headers.contains("game") else { throw LaunchError("\(id): missing game or needs") }
     for row in settings {
         guard let key = row["name"], let value = row["default"], !key.isEmpty,
               key == key.trimmingCharacters(in: .whitespaces), !key.hasPrefix("#"), !key.hasPrefix(";"),
@@ -73,7 +74,7 @@ func manifest(_ text: String, id: String, binary: URL) throws -> Plugin? {
     return plugin
 }
 
-func plugin(root: URL, id: String) throws -> Plugin? {
+func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
     guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
         throw LaunchError("Invalid plugin ID: \(id)")
     }
@@ -83,7 +84,7 @@ func plugin(root: URL, id: String) throws -> Plugin? {
     for url in [file, binary] {
         guard url.resolvingSymlinksInPath().path == url.path else { throw LaunchError("Unexpected symlink: \(url.path)") }
     }
-    let spec = try manifest(String(contentsOf: file, encoding: .utf8), id: id, binary: binary)
+    let spec = try manifest(String(contentsOf: file, encoding: .utf8), id: id, binary: binary, windows: windows)
     if spec != nil, try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
         throw LaunchError("Not a regular file: \(binary.path)")
     }
@@ -91,7 +92,8 @@ func plugin(root: URL, id: String) throws -> Plugin? {
 }
 
 func launch() throws {
-    let usage = "usage: dtm [--game PATH] [--root DIR] MOD ... [--steam-command %command%]"
+    let usage = "usage: dtm [--game PATH] [--root DIR] [--windows-manifest] MOD ... [--steam-command %command%]"
+    var windows = false
     let fm = FileManager.default
     var game = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Steam/steamapps/common/Dirt Town/Dirt Town")
     var customRoot: URL?
@@ -103,6 +105,7 @@ func launch() throws {
             guard let path = args.popFirst() else { throw LaunchError(usage) }
             if arg == "--game" { game = URL(fileURLWithPath: path) }
             else { customRoot = URL(fileURLWithPath: path) }
+        case "--windows-manifest": windows = true
         case "--steam-command": steam = Array(args); args = []
         default:
             guard !arg.hasPrefix("-") else { throw LaunchError(usage) }
@@ -121,7 +124,7 @@ func launch() throws {
     guard fm.isExecutableFile(atPath: game.path), fm.isReadableFile(atPath: loader.path), !loader.path.contains(":") else {
         throw LaunchError("Missing executable or invalid loader path: \(game.path), \(loader.path)")
     }
-    let mods = try names.compactMap { try plugin(root: root, id: $0) }
+    let mods = try names.compactMap { try plugin(root: root, id: $0, windows: windows) }
     guard !mods.isEmpty else { throw LaunchError("No enabled plugins") }
     let plan = try JSONEncoder().encode(Plan(game: game.path, root: root.path, mods: mods))
     let inherited = ProcessInfo.processInfo.environment["DYLD_INSERT_LIBRARIES"] ?? ""

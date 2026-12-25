@@ -45,6 +45,18 @@ On recognized builds, `hello` adds a click-through AppKit child panel at the top
 
 Target: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTownModLoader/tree/755ca042192628cfa3fc0e950d277897b008bcd5), **not** every Windows loader. `upstream/modloader.h` and `upstream/LICENSE` are the upstream C SDK and MIT notice. `include/modloader.h` adds macOS `MLBind()` and `ML_MAC_INIT`. Include via `-Iinclude`. See `examples/hello.cpp` and `examples/mod.toml`.
 
+### Zero-edit reference port
+
+`make test` also compiles veilednet's **unchanged** `examples/code_mod/src/hello.cpp` and uses its **unchanged** `examples/code_mod/mod/mod.toml` (vendored as `upstream/hello.cpp` and `upstream/mod.toml`, covered by `upstream/LICENSE`). The cooperative host verifies initialization, `ML_TICK` registration and the `Ctrl+H` label. This does **not** verify the key press, vehicle lookup or HUD inside Dirt Town.
+
+```sh
+make build/windows/hello.dylib
+```
+
+For this style of plugin, pass `-include include/dtm_windows_entry.hpp` **only** when compiling the C++ file defining `DllMain`. It supplies the minimal types, monotonic clock and process-attach adapter used by the example. There is no module handle, detach notification, Win32 runtime or support for arbitrary Windows headers. Use `--windows-manifest` before the mod IDs for reviewed build-independent ports: this permits an omitted `game` and maps `needs = ["<id>.dll"]` to the required native `<id>.dylib`. Explicit build restrictions are still enforced. Never load a renamed Windows DLL.
+
+### Native entry point
+
 1. Compile from source for macOS arm64; no Windows DLL translation. Replace the Windows process-attach entry point with `ML_MAC_INIT { ... }`. Return 1 on success, 0 to discard subscriptions. Keep initializers synchronous, short and independent of game startup. Never throw across callbacks.
 2. Package `mods/<id>/<id>.dylib` plus `mod.toml`. Use `needs = ["<id>.dylib"]`, `game = ["any"]` **only for build-independent code**. The launcher supports one dylib, optional `enabled`, `events` and string `[[setting]]` names/defaults. The native parser reads a TOML subset: one assignment per line, double-quoted JSON-compatible strings, single-line arrays of those strings, booleans, `#` comments and `[[setting]]` with `name`, `default`, optional `help`. Supported metadata: `name`, `version`, `author`, `description`, `loader`. Unknown fields, single-quoted or multiline strings and other tables are rejected. No dependency resolution or loader-version checks. Do not relabel build-specific plugins to force loading.
 3. Use `MLBind()` and check each capability. On arm64, `game` points to a Mach-O header, not a PE image. The API table layout is shared at source level, not a promise of Windows binary compatibility. Never use Windows offsets or assumptions about `long`, calling conventions or object layouts.
@@ -57,7 +69,8 @@ Target: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTo
 | `ImGui` | Only during a bridged frame with a provider. No game context currently. |
 | `game_id`, `game_version`, `steam_branch`, `engine` | UUID-based ID and version for known builds; branch empty, engine 0 |
 | `Session`, `Simulator` | Unknown authority: reports non-host session with player -1, simulator -1. Not real multiplayer detection. |
-| Keys, HUD, mouse, site queries, Luau, `HookCall` | Unavailable: zero/null/no-op; toast logged only. No code patching. |
+| `KeyName` | Formats the first key binding as a Windows-style label; like `Setting`, returns full byte length even when truncated. |
+| Key polling, HUD, mouse, site queries, Luau, `HookCall` | Unavailable: zero/null/no-op; toast logged only. No code patching. |
 
 ## What AutoDump needs next
 

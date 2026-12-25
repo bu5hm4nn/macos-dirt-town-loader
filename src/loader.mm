@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #include "bridge.h"
+#include "key_name.hpp"
 #include <mach-o/dyld.h>
 #include <cstdarg>
 #include <cstdio>
@@ -80,13 +81,15 @@ bool config(const char* id, const char* key, string& value, bool write) {
     NSString* path = [NSString stringWithUTF8String:mod.ini.c_str()];
     return [[NSData dataWithBytes:text.data() length:text.size()] writeToFile:path atomically:YES];
 }
+// MLApi returns the full byte count, even for length probes and truncated buffers.
+int copyText(const string& value, char* out, int n) {
+    if (out && n > 0) snprintf(out, size_t(n), "%s", value.c_str());
+    return int(value.size());
+}
 int setting(const char* id, const char* key, char* out, int n) {
-    if (!out || n < 1) return 0;
-    *out = 0;
     string value;
-    if (!config(id, key, value, false) || value.size() >= size_t(n)) return 0;
-    memcpy(out, value.c_str(), value.size()+1);
-    return 1;
+    if (!config(id, key, value, false)) value.clear();
+    return copyText(value, out, n);
 }
 int subscribe(const char* id, int event, void* fn) {
     auto& s = state();
@@ -139,12 +142,16 @@ void setupApi() {
     a.Subscribe = subscribe;
     a.Setting = setting;
     a.SetSetting = [](const char* id, const char* k, const char* v) -> int {
-        if (!v || strpbrk(v, "\r\n")) return 0;
-        string value(v);
+        if (v && strpbrk(v, "\r\n")) return 0;
+        string value(v ? v : "");
         return config(id, k, value, true);
     };
     a.KeyPressed = a.KeyHeld = [](const char*, const char*) { return 0; };
-    a.KeyName = [](const char*, const char*, char* out, int n) { if (out && n>0) *out=0; return 0; };
+    a.KeyName = [](const char* id, const char* key, char* out, int n) {
+        string value;
+        if (!config(id, key, value, false)) value.clear();
+        return copyText(dtm::keyName(value), out, n);
+    };
     a.Card = [](const MLCard*) {};
     a.Toast = [](const char* text) { logLine("toast", "%s", text ? text : ""); };
     a.FreeMouse = [](const char*, int) {};

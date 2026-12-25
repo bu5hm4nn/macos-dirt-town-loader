@@ -47,4 +47,10 @@ for (old, new) in [("true", "false"), ("hello.dylib", "hello.dll"), ("any", "win
     _ = try run(expected: 2)
 }
 _ = try run(mod: "../hello", expected: 2)
-print("PASS: native launch, Steam arguments, binding, settings, dispatch and rejection cases")
+let upstream = build.deletingLastPathComponent().appendingPathComponent("upstream/mod.toml")
+try Data(contentsOf: upstream).write(to: manifest, options: .atomic)
+try Data(contentsOf: build.appendingPathComponent("windows/hello.dylib")).write(to: folder.appendingPathComponent("hello.dylib"), options: .atomic)
+_ = try run(expected: 2)
+let windows = try run(extra: ["--windows-manifest"])
+check(windows.contains("ready: Ctrl+H says hello in a site") && windows.contains("hello: initialized"), windows)
+print("PASS: native launch, Steam arguments, binding, settings, dispatch, rejection cases and unchanged Windows hello")
