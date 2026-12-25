@@ -4,7 +4,7 @@ Native plugin host for Apple Silicon. **Not an AutoDump port.** The loader runs 
 
 ## Build and verify
 
-On Apple Silicon with Xcode tools, make and Python 3.11+ (stdlib only):
+On Apple Silicon with Xcode tools and make. The launcher and test runner are compiled Swift, the loader is Objective-C++, and the example plugin is C++. No Python or downloaded packages are required:
 
 ```sh
 make test
@@ -18,19 +18,29 @@ Close the game first. With Steam running, from this repo:
 
 ```sh
 make
-python3 launch.py --root "$PWD/build" hello
+./build/dtm --root "$PWD/build" hello
 ```
 
 This directly starts `~/Library/Application Support/Steam/steamapps/common/Dirt Town/Dirt Town` with a process-local `DYLD_INSERT_LIBRARIES` setting. It does not patch, re-sign or replace the game, change Steam launch options or install files in the game directory. Starting the game can still update normal game/profile files. No save needs to be loaded. Look for a **new** `hello: initialized` line in `build/mods/modloader.log`; expect `engine=0 tick=0 frame=0`. Steam relaunch or macOS library restrictions can prevent loading. If no new lines appear, do not assume success or disable OS protections. Quit and launch normally via Steam to run without this loader.
 
 Native plugins have your account's privileges and can crash the process. Use only locally reviewed binaries. No sandbox, crash isolation or hot unload. The launcher loads only named IDs in order, not everything in `mods/`. Keep `--root` pointed at a dedicated trusted directory; if omitted it defaults to the executable's parent. This argument redirects loader files only; plugin-relative paths still use the game's working directory.
 
+### Steam launch options (experimental)
+
+Direct launch previously initialized the plugin but Steam restarted the game without it. To test a Steam-managed launch, substitute the absolute build directory in both places below. Preserve any previous launch options before testing:
+
+```text
+"/absolute/path/build/dtm" --root "/absolute/path/build" hello --steam-command %command%
+```
+
+The native launcher validates the expanded game executable, forwards trailing arguments without shell evaluation, and keeps inherited libraries for that launch. The test fixture exercises argument forwarding, not Steam's macOS `%command%` expansion. Verify both a new log entry and that the **final** game process still maps `libdtm.dylib` and `hello.dylib`. Restore the old launch options to remove the wrapper.
+
 ## Porting a plugin
 
 Target: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTownModLoader/tree/755ca042192628cfa3fc0e950d277897b008bcd5), **not** every Windows loader. `upstream/modloader.h` and `upstream/LICENSE` are the upstream C SDK and MIT notice. `include/modloader.h` adds macOS `MLBind()` and `ML_MAC_INIT`. Include via `-Iinclude`. See `examples/hello.cpp` and `examples/mod.toml`.
 
 1. Compile from source for macOS arm64; no Windows DLL translation. Replace the Windows process-attach entry point with `ML_MAC_INIT { ... }`. Return 1 on success, 0 to discard subscriptions. Keep initializers synchronous, short and independent of game startup. Never throw across callbacks.
-2. Package `mods/<id>/<id>.dylib` plus `mod.toml`. Use `needs = ["<id>.dylib"]`, `game = ["any"]` **only for build-independent code**. The launcher supports one dylib, optional `enabled`, `events` and string `[[setting]]` names/defaults. No dependency resolution or loader-version checks. Do not relabel build-specific plugins to force loading.
+2. Package `mods/<id>/<id>.dylib` plus `mod.toml`. Use `needs = ["<id>.dylib"]`, `game = ["any"]` **only for build-independent code**. The launcher supports one dylib, optional `enabled`, `events` and string `[[setting]]` names/defaults. The native parser reads a TOML subset: one assignment per line, double-quoted JSON-compatible strings, single-line arrays of those strings, booleans, `#` comments and `[[setting]]` with `name`, `default`, optional `help`. Supported metadata: `name`, `version`, `author`, `description`, `loader`. Unknown fields, single-quoted or multiline strings and other tables are rejected. No dependency resolution or loader-version checks. Do not relabel build-specific plugins to force loading.
 3. Use `MLBind()` and check each capability. On arm64, `game` points to a Mach-O header, not a PE image. The API table layout is shared at source level, not a promise of Windows binary compatibility. Never use Windows offsets or assumptions about `long`, calling conventions or object layouts.
 
 | MLApi v5 surface | Current behavior |

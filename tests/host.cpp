@@ -7,7 +7,11 @@ const DTMBridge* DTMHostV1() {
     return &bridge;
 }
 #endif
-int main() {
+#include <cstring>
+int main(int argc, char** argv) {
+    if (argc != 1) {
+        assert(argc == 3 && !strcmp(argv[1], "--probe") && !strcmp(argv[2], "two words"));
+    }
     assert(!getenv("DTM_PLAN") && !getenv("DYLD_INSERT_LIBRARIES"));
     auto get = (MLGetApiFn)dlsym(RTLD_DEFAULT, "ModLoaderApi");
     assert(get && !get(0) && !get(6) && get(1) == MLBind());

@@ -1,9 +1,13 @@
 CXX := xcrun --sdk macosx clang++
 FLAGS := -arch arm64 -std=c++17 -Wall -Wextra -O2 -Iinclude
 HEADERS := include/modloader.h upstream/modloader.h include/bridge.h
-PYTHON ?= python3
+SWIFTC := xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 -O
 .PHONY: all test
-all: build/libdtm.dylib build/mods/hello/hello.dylib build/mods/hello/mod.toml
+all: build/dtm build/libdtm.dylib build/mods/hello/hello.dylib build/mods/hello/mod.toml
+
+build/dtm: src/Launch.swift
+	mkdir -p $(@D)
+	$(SWIFTC) $< -o $@
 
 build/libdtm.dylib: src/loader.mm $(HEADERS)
 	mkdir -p $(@D)
@@ -25,5 +29,9 @@ build/plain: tests/host.cpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -DPLAIN $< -o $@
 
-test: all build/host build/plain
-	$(PYTHON) tests/test.py
+build/test: tests/Test.swift
+	mkdir -p $(@D)
+	$(SWIFTC) $< -o $@
+
+test: all build/host build/plain build/test
+	./build/test
