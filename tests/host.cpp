@@ -1,0 +1,28 @@
+#include "bridge.h"
+#include <cassert>
+#include <cstdlib>
+#ifndef PLAIN
+const DTMBridge* DTMHostV1() {
+    static const DTMBridge bridge{1, 1, [](MLImGui*) { return 1; }};
+    return &bridge;
+}
+#endif
+int main() {
+    assert(!getenv("DTM_PLAN") && !getenv("DYLD_INSERT_LIBRARIES"));
+    auto get = (MLGetApiFn)dlsym(RTLD_DEFAULT, "ModLoaderApi");
+    assert(get && !get(0) && !get(6) && get(1) == MLBind());
+    auto a = MLBind();
+    assert(a && !a->engine && !a->luau && a->game);
+    int player = 0;
+    assert(a->Session(&player) && player == -1 && a->Simulator(0,0) == -1);
+    MLImGui gui{};
+    assert(!a->ImGui(&gui));
+    assert(!a->SetSetting("hello", "bad", "x"));
+    assert(!a->SetSetting("hello", "greeting", "x\ny"));
+    assert(a->SetSetting("hello", "greeting", "welcome"));
+    auto tick = (DTMSiteCallback)dlsym(RTLD_DEFAULT, "DTMTick");
+    auto frame = (DTMSiteCallback)dlsym(RTLD_DEFAULT, "DTMFrame");
+    assert(tick && frame);
+    tick(42); frame(43);
+    assert(!a->ImGui(&gui));
+}

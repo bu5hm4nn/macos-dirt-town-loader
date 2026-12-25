@@ -1,0 +1,11 @@
+name = "Hello Mac"
+version = "0.1.0"
+loader = "2.0"
+enabled = true
+game = ["any"]
+needs = ["hello.dylib"]
+events = ["tick", "frame"]
+
+[[setting]]
+name = "greeting"
+default = "hello"
