@@ -1,13 +1,13 @@
-# Setup for Windows mod authors
+# Setup for mod authors and testers
 
-This is a **source package**, not an installer. A Windows `.dll` cannot be dropped into the native Mac game. You can review the API on Windows and leave the Mac build and in-game checks to a tester. No AutoDump source or license is required to run the included examples.
+This is a **source package**, not an installer. A Windows `.dll` cannot be dropped into the native Mac game. You can review the API on Windows and leave the Mac build and in-game checks to a tester. The package includes the source and manifests for both SDK examples.
 
 ## If you only have Windows
 
 1. Extract the ZIP. Leave your existing Windows loader, game, mods and saves alone.
 2. Compare `upstream/community/modloader.h` with your SDK. It is the original [Community Loader v4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12) header. The sibling `upstream/modloader.h` is veilednet v4.1.4. Both expose MLApi v5; only the first comment differs.
 3. Review [the proposed Fleet API](docs/fleet.md) and `include/dtm_fleet.h`. It is **optional**, not something stock Community Loader already exports. Existing Windows builds can keep their existing backend. No changes are needed just to review the proposal.
-4. To help with an actual port, describe any missing operations: **what the mod needs, inputs/outputs and units, when it must run, and whether it reads or writes state**. In particular, do the two hooks need different simulation phases? No game addresses, private source, DLLs or saves are needed for that discussion.
+4. Compare the services your plugin uses with the [capability table](README.md#porting-a-plugin). For missing operations, document the inputs, outputs, units, callback timing and whether the operation reads or changes game state.
 
 A Mac tester can run the steps below and send you just the `PASS:` lines and compiler errors. Windows, WSL and CrossOver do not run the native arm64 tests.
 
@@ -38,7 +38,7 @@ A Mac tester can run the steps below and send you just the `PASS:` lines and com
    PASS: native launch, Steam arguments, binding, settings, dispatch, subscriber limits and version checks
    ```
 
-   `build/community/hello.dylib` is Fabi's unedited C++ example compiled against his header. `make build/community/hello.dylib` builds just that target. The test host provides synthetic callbacks. This proves compilation, initialization and subscription, **not** live game control. The original Windows example's Ctrl+H action is not expected to work in the Mac game yet.
+   `build/community/hello.dylib` is the unmodified Community Loader C++ example compiled against its SDK header. `make build/community/hello.dylib` builds just that target. The test host provides synthetic callbacks. This proves compilation, initialization and subscription, **not** live game control. The original Windows example's Ctrl+H action is not expected to work in the Mac game yet.
 
 ## Optional Steam test on a Mac
 

@@ -4,7 +4,7 @@
 
 [MIT License](LICENSE) · Includes SDK and example code under the [veilednet notice](upstream/LICENSE) and [Community Loader notice](upstream/community/LICENSE).
 
-Native plugin host for Apple Silicon. **Not an AutoDump port.** The loader runs compiled dylibs in a test executable. No Dirt Town engine adapter exists yet. The stock game does not export the cooperative test interface. A successful `MLBind()` means that a table is present, not that game events work.
+Load native arm64 plugins into Dirt Town on Apple Silicon. The included example displays a diagnostic panel in the game. The test host provides simulated callbacks; the game does not yet have an engine adapter. A successful `MLBind()` means the API table is present, not that game events work.
 
 ## Build and verify
 
@@ -76,10 +76,10 @@ For this style of plugin, pass `-include include/dtm_windows_entry.hpp` **only**
 | `KeyName` | Formats the first key binding as a Windows-style label; like `Setting`, returns full byte length even when truncated. |
 | Key polling, HUD, mouse, site queries, Luau, `HookCall` | Unavailable: zero/null/no-op; toast logged only. No code patching. |
 
-## What AutoDump needs next
+## Engine integration and optional extensions
 
 See the [proposed optional Fleet API](docs/fleet.md) for a portable interface to game-specific operations beyond MLApi. The API and cooperative provider discovery exist; live engine backends do not.
 
-AutoDump 0.8.0 declares `frame` and its Windows log shows a separate call hook. Ask its author which game operations that hook supplies, which SDK calls are required, and whether route/dispatch logic can be compiled independently of Windows input, rendering and game access. A compatible source header alone cannot provide these operations. No AutoDump code or assets are included.
+When porting a plugin, list the events and services it requires. Check each subscription and optional API at startup. If a required service is missing, disable the affected feature and log which service was unavailable.
 
 `include/bridge.h` is a proposed cooperative host contract. A real integration must provide valid site lifetimes and frame timing on the game thread, the matching ImGui context and allocators, and validated game-specific controls and session authority. The synthetic host proves only callback plumbing. Do not substitute a timer or pretend a render callback is a simulation step.
