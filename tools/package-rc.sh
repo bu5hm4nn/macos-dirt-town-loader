@@ -42,6 +42,7 @@ cp upstream/community/{LICENSE,modloader.h,paper.h,imconfig_game.h} "$sdk/upstre
 cp -R examples/machine_info examples/route_preview "$sdk/examples/"
 cp tools/build-mod.sh tools/build-windows-examples.cmd "$sdk/tools/"
 cp docs/SDK.md "$sdk/README.md"
+cp docs/GITHUB_ACTIONS.md .github/workflows/build-mac-mod.yml "$sdk/"
 for folder in "$runtime" "$sdk"; do
     cp LICENSE VERSION CHANGELOG.md "$folder/"
     printf '%s\n' "$ref" > "$folder/COMMIT"

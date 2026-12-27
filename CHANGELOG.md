@@ -4,6 +4,8 @@ The base version follows [veilednet’s Windows loader](https://github.com/veile
 
 ## Unreleased
 
+- Added a manual GitHub Actions workflow and handoff guide for building Apple Silicon plugin ZIPs with checksums from a Windows developer’s repository.
+
 ## 4.1.7-rc.2 — macOS developer preview
 
 **Requires:** Apple Silicon, native Steam Dirt Town 0.2.0 `8bc760ee0dcf` (Steam 27535554), single player. **SDK:** MLApi v5, unchanged.

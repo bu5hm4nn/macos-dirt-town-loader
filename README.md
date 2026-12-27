@@ -8,6 +8,7 @@ Build native macOS plugins using the Windows **MLApi v5** SDK. A compatible plug
 | --- | --- |
 | Run the examples | [Runtime setup and removal](docs/RELEASE.md) · [GitHub releases](https://github.com/bu5hm4nn/macos-dirt-town-loader/releases) |
 | Port or write a mod | [SDK quickstart](docs/SDK.md) · [Machine Info source](examples/machine_info/machine_info.cpp) |
+| Build a Mac plugin without a Mac | [GitHub Actions guide for authors and testers](docs/GITHUB_ACTIONS.md) · [Workflow template](.github/workflows/build-mac-mod.yml) |
 | Build from source or contribute | [Build, test and package](SETUP.md) |
 
 See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release comparison.

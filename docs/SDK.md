@@ -1,6 +1,8 @@
 # Build a Dirt Town plugin for Apple Silicon
 
-Use this guide from the SDK ZIP or the repository root. You need an Apple Silicon Mac, Xcode Command Line Tools (`xcode-select --install` if missing), and the [separate native runtime](https://github.com/bu5hm4nn/macos-dirt-town-loader/releases) to play. No Windows DLL translation is involved. Keep `include/` and `upstream/` together. The original MLApi v5 tables are unchanged.
+**No Mac?** Follow the [GitHub Actions guide](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/docs/GITHUB_ACTIONS.md) to build a tester ZIP from a Windows machine.
+
+For local builds, use this guide from the SDK ZIP or the repository root. You need an Apple Silicon Mac, Xcode Command Line Tools (`xcode-select --install` if missing), and the [separate native runtime](https://github.com/bu5hm4nn/macos-dirt-town-loader/releases) to play. No Windows DLL translation is involved. Keep `include/` and `upstream/` together. The original MLApi v5 tables are unchanged.
 
 ## Build the first mod
 

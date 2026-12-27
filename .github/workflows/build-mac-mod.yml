@@ -1,0 +1,64 @@
+name: Build macOS mod for testing
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      # Change these three values for your own single-source C++ plugin.
+      MOD_ID: machine_info
+      ENTRY: examples/machine_info/machine_info.cpp
+      MANIFEST: examples/machine_info/mod.toml
+      DTM_SDK: veilednet
+    steps:
+      - name: Check out the mod
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the public SDK and build helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bu5hm4nn/macos-dirt-town-loader
+          ref: 3206e483e780fb4c4d43aa99038eb6a5318b6d25 # v4.1.7-rc.2
+          path: .dtm-sdk
+          persist-credentials: false
+          sparse-checkout: |
+            include
+            upstream
+            tools
+      - name: Build, verify and stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          out="$RUNNER_TEMP/dtm-artifact"
+          bash .dtm-sdk/tools/build-mod.sh "$MOD_ID" "$ENTRY" "$MANIFEST" "$out/mods"
+          package="$out/mods/$MOD_ID"
+          lib="$package/$MOD_ID.dylib"
+          xcrun lipo "$lib" -verify_arch arm64
+          codesign --verify --strict "$lib"
+          xcrun nm -gU "$lib" | awk '$NF == "_MLModInit" {ok=1} END {exit !ok}'
+          cmp "$MANIFEST" "$package/mod.toml"
+          # Copy required data and license notices here, before checksumming.
+          if [[ -f LICENSE ]]; then cp LICENSE "$package/LICENSE"; fi
+          cp .dtm-sdk/upstream/LICENSE "$package/SDK-LICENSE"
+          if [[ $DTM_SDK == community ]]; then cp .dtm-sdk/upstream/community/LICENSE "$package/COMMUNITY-LICENSE"; fi
+          cd "$out"
+          printf 'repository=%s\ncommit=%s\nsdk=%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$DTM_SDK" > BUILD.txt
+          find mods -type f -exec shasum -a 256 {} + > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - name: Upload tester ZIP
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.MOD_ID }}-macOS-arm64-${{ github.run_id }}
+          path: ${{ runner.temp }}/dtm-artifact/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Show download link
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: echo "[Download the macOS test build]($URL)" >> "$GITHUB_STEP_SUMMARY"
