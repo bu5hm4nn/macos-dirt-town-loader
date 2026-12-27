@@ -1,64 +1,45 @@
-# Setup for mod authors and testers
+# Build the loader from source
 
-This is a **source package**, not an installer. A Windows `.dll` cannot be dropped into the native Mac game. You can review the API on Windows and leave the Mac build and in-game checks to a tester. The package includes the source and manifests for both SDK examples.
+For installing a release, use the [runtime guide](docs/RELEASE.md). To build only your own plugin, use the [SDK guide](docs/SDK.md). The following commands build the entire loader on Apple Silicon with Apple's developer tools and Git. No Python, Homebrew or Windows SDK is required.
 
-## If you only have Windows
+## 1. Get the two source trees
 
-1. Extract the ZIP. Leave your existing Windows loader, game, mods and saves alone.
-2. Compare `upstream/community/modloader.h` with your SDK. It is the original [Community Loader v4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12) header. The sibling `upstream/modloader.h` is veilednet v4.1.4. Both expose MLApi v5; only the first comment differs.
-3. Review [the proposed Fleet API](docs/fleet.md) and `include/dtm_fleet.h`. It is **optional**, not something stock Community Loader already exports. Existing Windows builds can keep their existing backend. No changes are needed just to review the proposal.
-4. Compare the services your plugin uses with the [capability table](README.md#porting-a-plugin). For missing operations, document the inputs, outputs, units, callback timing and whether the operation reads or changes game state.
+In Terminal, from a parent directory where you keep projects:
 
-A Mac tester can run the steps below and send you just the `PASS:` lines and compiler errors. Windows, WSL and CrossOver do not run the native arm64 tests.
+```sh
+uname -m                            # arm64
+xcrun --sdk macosx clang++ --version
+xcrun --sdk macosx swiftc --version
+git clone https://github.com/bu5hm4nn/macos-dirt-town-loader.git
+git clone --depth 1 --branch v0.13.0 https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-.git follow-your-feet-macloader
+cd macos-dirt-town-loader
+```
 
-## Build and test on Apple Silicon (no Steam or game needed)
+If tools are missing, run `xcode-select --install` or select the current stable Xcode toolchain. Use a native shell, not Rosetta. If you already have this repo, skip the first clone. The build verifies the [host revision](https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-/tree/cef1545088307da676145b22593a00eaa743406b) and compiles tracked files from that commit, not local edits. No upstream installer or bundled gameplay examples run. Set `FYF_SOURCE=/absolute/path/to/checkout` on the `make` command if the host is elsewhere.
 
-1. Double-click the ZIP in Finder. Open **Terminal** with Spotlight (Command-Space, type `Terminal`, press Return).
-2. Type `cd ` including a trailing space, drag the extracted **folder containing Makefile** into Terminal, then press Return. Keep this folder in place if you later use it in Steam.
-3. Check the toolchain:
+## 2. Build and test
 
-   ```sh
-   uname -m
-   xcrun --sdk macosx clang++ --version
-   xcrun --sdk macosx swiftc --version
-   ```
+Close the game before rebuilding loaded libraries. From the loader repository:
 
-   Expect `arm64`. If you see `x86_64`, use a native Terminal on an Apple Silicon Mac. If developer tools are missing, run `xcode-select --install`, follow Apple's prompt and recheck. If Swift is still missing, install current stable Xcode from Apple, open it once and select its Command Line Tools in **Xcode → Settings → Locations**. No Homebrew, Python, Windows SDK or third-party packages are needed.
-4. Run:
+```sh
+make test                # no Steam, game or external checkout needed
+make macloader-source    # compiles host, bridge, Machine Info, telemetry and Mod Settings
+```
 
-   ```sh
-   make test
-   ```
+Some `dtm:` errors in the first command are intentional rejection tests. Both commands must exit successfully. The second runs the plugins against real Dear ImGui draw data and synthetic game state. `make test-hud` is an optional additional visual test: it briefly activates a window and requires an unlocked desktop. `make` alone builds the standalone loader, **not** the host that supplies game events.
 
-   The `dtm:` rejection messages are deliberate invalid-input tests. A successful run ends with:
+## 3. Run in Steam
 
-   ```text
-   PASS: unchanged windows SDK example and manifest
-   PASS: unchanged community SDK example and manifest
-   PASS: native launch, Steam arguments, binding, settings, dispatch, subscriber limits and version checks
-   ```
+```sh
+bash tools/steam-options.sh
+```
 
-   `build/community/hello.dylib` is the unmodified Community Loader C++ example compiled against its SDK header. `make build/community/hello.dylib` builds just that target. The test host provides synthetic callbacks. This proves compilation, initialization and subscription, **not** live game control. The original Windows example's Ctrl+H action is not expected to work in the Mac game yet.
+The helper validates the files and prints a launch line for `machine_info rak_modsettings`. To include telemetry, run `bash tools/steam-options.sh machine_info rak_modsettings telemetry`. Copy the printed line ending in `%command%` into Steam as described in the [runtime guide](docs/RELEASE.md). This uses `build/` as the runtime directory. The launcher and host are a digest-matched pair. Do not mix files from different builds.
 
-## Optional Steam test on a Mac
+## Packaging and maintenance
 
-This runs a **different example**, the Mac diagnostic panel in `examples/`. Use native macOS Steam and Dirt Town in the default Steam library, not the Windows copy in a bottle. Launch normally once to check the game works, then close it. Do not change branches or load a save for this test.
+`make package-rc` requires a clean Git checkout and the pinned sibling. It builds from `git archive HEAD`, tests both SDKs, verifies native code signatures and architecture, and writes separate runtime and SDK ZIPs with SHA-256 files under `build/releases/`. The package step never publishes. ZIPs contain a `COMMIT` and `VERSION` file. Locally signed builds are not notarized. The [CI workflow](.github/workflows/compatibility.yml) checks macOS and Windows builds separately.
 
-1. From the same Terminal folder run:
+For every user-facing change, add a short entry under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). When targeting a new Windows release, link its release notes, check the SDK files and add a reference row separating supported, fixture-only and unavailable features. Before packaging, move pending notes into a `## <VERSION> — macOS developer preview` section, update `VERSION` and the runtime guide, and record game builds and verification results. Do not copy Windows test claims into the Mac release notes.
 
-   ```sh
-   make
-   printf '"%s/build/dtm" --root "%s/build" hello --steam-command %%command%%\n' "$PWD" "$PWD"
-   ```
-
-2. Copy the **printed line**, including quotes and the literal `%command%`. In Steam → Library → right-click **Dirt Town** → **Properties → General → Launch Options**, save any existing value elsewhere and replace it with that one line. Do not paste the `printf` command itself.
-3. Click **Play**. On the tested native game build `8bc760ee0dcf`, look for the DTM status panel at top left and Apple's Metal HUD at top right. Other builds may show neither. In Terminal:
-
-   ```sh
-   tail -n 10 build/mods/modloader.log
-   ```
-
-   Look for new lines `hello: initialized` and `AppKit panel attached`. `engine=0 tick=0 frame=0 fleet=unavailable` is expected. If Steam restarts the game, confirm the final process with `lsof -c 'Dirt Town' | grep -E 'libdtm\.dylib|hello\.dylib'`.
-4. **Undo:** quit the game, restore the original Launch Options (empty if previously blank), then launch normally. Do this before moving or deleting the build folder. No game files need replacing. If launch fails, restore the previous options first; check paths, copied quotes and architecture. Do not disable macOS security controls.
-
-Only load trusted native code. Run `make` again after source changes with the game closed. For the exact capability matrix and limitations, see [README](README.md).
+See [the bridge notes](docs/macloader.md) for the runtime boundary. Ports should depend on public SDK headers rather than provider internals. Keep all vendored license files and document any changes to compatibility shims.

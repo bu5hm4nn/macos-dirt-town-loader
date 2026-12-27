@@ -1,0 +1,98 @@
+#include "world.h"
+#include "bridge.h"
+#include "../src/build_id.hpp"
+#include <cassert>
+#include <cstring>
+#include <cmath>
+using namespace std::literals;
+namespace {
+struct Args { const char* name; double x, z, yaw; bool result; };
+int (*moveFn)(void*);
+uint64_t generation = 1, vehicle = 123;
+bool allowed = true, refuse = false;
+int moves, brought, returned, delivered;
+double lastYaw;
+}
+int DTMHostPlayerPos(uintptr_t site, double* xyz) {
+    xyz[0] = 4;
+    if (site == 3) return 0;
+    xyz[1] = site == 1 ? 2 : 5;
+    xyz[2] = site == 4 ? NAN : 0;
+    return 1;
+}
+const DTMWorldV1* DTMHostWorld(uint32_t version) {
+    static const MLLuau lua = [] {
+        MLLuau l{};
+        l.checklstring = [](void* p, int, size_t*) { return ((Args*)p)->name; };
+        l.checknumber = [](void* p, int i) { auto a = (Args*)p; return i == 2 ? a->x : i == 3 ? a->z : a->yaw; };
+        l.type = [](void* p, int) { return std::isnan(((Args*)p)->yaw) ? 0 : 3; };
+        l.pushboolean = [](void* p, int result) { ((Args*)p)->result = result; };
+        return l;
+    }();
+    static const DTMWorldV1 w = [] {
+        DTMWorldV1 v{};
+        v.version = 1; v.size = sizeof v;
+        v.generation = [] { return generation; };
+        v.slots = [] { return 3u; };
+        v.machine = [](uint32_t slot) { return slot == 2 ? vehicle : uint64_t(0); };
+        v.name = [](uint64_t id) { assert(id && id == vehicle); return "test_vehicle"; };
+        v.canChange = [](uint64_t id) { return int(allowed && (!id || id == vehicle)); };
+        v.bring = [](uint64_t id) { assert(id == vehicle); ++brought; return 1; };
+        v.sendBack = [](uint64_t id) { assert(id == vehicle); ++returned; return 1; };
+        v.catalogSize = [] { return 1u; };
+        v.catalogName = [](uint32_t slot) { assert(!slot); return "test_vehicle"; };
+        v.deliver = [](const char* model) { assert(!strcmp(model, "test_vehicle")); ++delivered; return 1; };
+        v.move = [](uint64_t id, double x, double z, double yaw) {
+            assert(id == vehicle && x == 12 && z == -7);
+            if (refuse) return 0;
+            ++moves; lastYaw = yaw; return 1;
+        };
+        v.luau = &lua;
+        v.registerFunction = [](const char*, const char* lib, const char* fn, int (*callback)(void*)) {
+            assert(!strcmp(lib, "world") && !strcmp(fn, "move"));
+            moveFn = callback;
+            return 1;
+        };
+        return v;
+    }();
+    return version == 1 ? &w : nullptr;
+}
+int main() {
+    assert(dtm::stagingBuild("other\0b9b1e6c63227\0"sv) == "b9b1e6c63227"sv);
+    assert(dtm::stagingBuild("d92831bb5c11\0"sv) == "d92831bb5c11"sv);
+    assert(!*dtm::stagingBuild("d92831bb5c11\0b9b1e6c63227\0"sv));
+    assert(!*dtm::stagingBuild("prefixd92831bb5c11\0"sv));
+    assert(!*dtm::stagingBuild("d92831bb5c11"sv));
+    auto api = MLBind();
+    assert(api && !api->luau && moveFn && !api->engine); // deliberately partial Lua fixture
+    auto flush = (void(*)())dlsym(RTLD_DEFAULT, "DTMWorldFlush");
+    assert(flush);
+    auto submit = (decltype(&DTMWorldRequest))dlsym(RTLD_DEFAULT, "DTMWorldRequest");
+    assert(submit);
+    assert(!submit(DTM_BRING, generation, 0, "test_vehicle"));
+    assert(!submit(DTM_DELIVER, generation, 0, "unknown"));
+    assert(!submit(DTM_SEND_BACK, generation + 1, vehicle, "test_vehicle"));
+    assert(submit(DTM_BRING, generation, vehicle, "test_vehicle"));
+    assert(submit(DTM_SEND_BACK, generation, vehicle, "test_vehicle"));
+    assert(submit(DTM_DELIVER, generation, 0, "test_vehicle"));
+    assert(!brought && !returned && !delivered);
+    flush();
+    assert(brought == 1 && returned == 1 && delivered == 1);
+    double pos[3]{};
+    assert(api->PlayerPos(1,pos) && pos[1] == 2); // walker
+    assert(api->PlayerPos(2,pos) && pos[1] == 5); // seated
+    assert(!api->PlayerPos(3,pos) && !api->PlayerPos(4,pos) && pos[1] == 5);
+    assert(!api->PlayerPos(0,pos) && !api->PlayerPos(1,nullptr));
+    Args a{"test_vehicle",12,-7,45,false};
+    auto request = [&] { assert(moveFn(&a) == 1); return a.result; };
+    assert(request() && moves == 0);
+    flush(); assert(moves == 1 && lastYaw == 45);
+    a.yaw = NAN;
+    for (int i = 0; i < 8; ++i) assert(request());
+    assert(!request()); flush(); assert(moves == 9 && lastYaw == 0);
+    assert(request()); ++generation; flush();
+    assert(request()); ++vehicle; flush();
+    assert(request()); allowed = false; flush(); assert(!request());
+    allowed = true; refuse = true; assert(request()); flush();
+    vehicle = 0; assert(!request()); assert(moves == 9);
+}

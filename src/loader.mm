@@ -1,7 +1,12 @@
 #import <Foundation/Foundation.h>
-#include "bridge.h"
-#include "key_name.hpp"
+#include "events.hpp"
+#include "hud.hpp"
+#include "input.hpp"
+#include "build_id.hpp"
+#include "settings.hpp"
 #include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <filesystem>
@@ -11,22 +16,27 @@
 #include <string>
 #include <vector>
 
+void setupWorld(MLApi&, const DTMWorldV1*);
 namespace fs = std::filesystem;
 using std::string;
 namespace {
 struct Mod {
-    fs::path ini;
-    std::map<string,string> defaults;
-    bool tick = false, frame = false;
+    dtm::Settings settings;
+    bool loaded = false;
+    dtm::Subscriber subscriber;
 };
 struct State {
-    fs::path log;
+    fs::path log, root;
     std::mutex io;
     std::map<string,Mod> mods;
     string initializing;
     DTMBridge bridge{};
+    string uuid;
+    DTMEngineSink sink{};
+    void (*start)(const DTMEngineSink*) = nullptr;
+    DTMPlayerPosFn playerPos = nullptr;
     const DTMFleetV1* fleet = nullptr;
-    std::vector<DTMSiteCallback> ticks, frames;
+    dtm::Events events;
     MLApi api{};
 };
 State& state() { static State s; return s; }
@@ -46,41 +56,24 @@ void logLine(const char* mod, const char* fmt, ...) {
     if (f != stderr) fclose(f);
 }
 
-string trim(const string& s) {
-    auto first = s.find_first_not_of(" \t\r");
-    return first == string::npos ? "" : s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
+string modKey(string id) {
+    for (char& c : id) if (c >= 'A' && c <= 'Z') c += 'a'-'A';
+    return id;
 }
-
-// Keep unknown lines and comments. Never replace an unreadable file.
-bool config(const char* id, const char* key, string& value, bool write) {
-    if (!id || !key) return false;
+bool config(const char* id, const char* name, string& value, bool write) {
+    if (!id || !name) return false;
     std::lock_guard lock(state().io);
-    auto it = state().mods.find(id);
+    auto it = state().mods.find(modKey(id));
     if (it == state().mods.end()) return false;
-    const Mod& mod = it->second;
-    auto def = mod.defaults.find(key);
-    if (def == mod.defaults.end()) return false;
-    if (!write) value = def->second;
-    std::error_code ec;
-    if (fs::is_symlink(fs::symlink_status(mod.ini, ec))) return false;
-    std::ifstream input(mod.ini);
-    if (!input && (fs::exists(mod.ini, ec) || ec)) return false;
-    string line, text;
-    bool found = false;
-    while (std::getline(input, line)) {
-        auto eq = line.find('=');
-        if (eq != string::npos && trim(line.substr(0, eq)) == key) {
-            found = true;
-            if (write) line = string(key) + " = " + value;
-            else value = trim(line.substr(eq + 1));
-        }
-        if (write) text += line + "\n";
-    }
-    if (input.bad()) return false;
-    if (!write) return true;
-    if (!found) text += string(key) + " = " + value + "\n";
-    NSString* path = [NSString stringWithUTF8String:mod.ini.c_str()];
-    return [[NSData dataWithBytes:text.data() length:text.size()] writeToFile:path atomically:YES];
+    auto& settings = it->second.settings;
+    auto key = dtm::canonical(name);
+    auto def = settings.entries.find(key);
+    if (def == settings.entries.end()) return false;
+    if (write) return settings.refresh(false,key,value);
+    if (!settings.refresh()) return false;
+    auto v = settings.values.find(key);
+    value = v == settings.values.end() || v->second.empty() ? def->second.fallback : v->second;
+    return true;
 }
 // MLApi returns the full byte count, even for length probes and truncated buffers.
 int copyText(const string& value, char* out, int n) {
@@ -95,13 +88,18 @@ int setting(const char* id, const char* key, char* out, int n) {
 int subscribe(const char* id, int event, void* fn) {
     auto& s = state();
     if (!fn || !id || s.initializing.empty() || s.initializing != id) return 0;
-    const Mod& m = s.mods.at(id);
-    auto cb = reinterpret_cast<DTMSiteCallback>(fn);
-    constexpr size_t maxSubscribers = 32; // per event in both reference loaders
-    if (event == ML_TICK && s.bridge.tick && m.tick && s.ticks.size() < maxSubscribers) s.ticks.push_back(cb);
-    else if (event == ML_FRAME && s.bridge.frame && m.frame && s.frames.size() < maxSubscribers) s.frames.push_back(cb);
-    else return 0;
-    return 1;
+    return s.events.add(s.mods.at(modKey(id)).subscriber, s.bridge, event, fn);
+}
+template<int Event, typename... Args> void emit(Args... args) {
+    auto& s = state();
+    s.events.each(Event, s.api, [&](void* fn) { reinterpret_cast<void(*)(Args...)>(fn)(args...); });
+}
+uint64_t trailerMask(uintptr_t trailer, uint32_t body, uint64_t mask) {
+    auto& s = state();
+    s.events.each(ML_TRAILER_MASK, s.api, [&](void* fn) {
+        mask = reinterpret_cast<decltype(&trailerMask)>(fn)(trailer, body, mask);
+    });
+    return mask;
 }
 // Use the main Mach-O image's UUID, not a Steam branch or a stale run log.
 // This identifies a build; it does not certify any engine interface.
@@ -118,9 +116,14 @@ void identify(MLApi& a) {
             uuid_command uuid;
             memcpy(&uuid, p, sizeof uuid);
             NSString* key = [[NSUUID alloc] initWithUUIDBytes:uuid.uuid].UUIDString;
+            state().uuid = key.UTF8String;
             if ([key isEqualToString:@"CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB"]) {
                 a.game_id = "8bc760ee0dcf";
                 a.game_version = "0.2.0";
+            } else {
+                unsigned long size = 0;
+                auto bytes = getsectiondata(h, "__TEXT", "__cstring", &size);
+                if (bytes) a.game_id = dtm::stagingBuild({reinterpret_cast<const char*>(bytes), size});
             }
             logLine("loader", "arm64 uuid=%s game=%s version=%s", key.UTF8String,
                     *a.game_id ? a.game_id : "unknown", *a.game_version ? a.game_version : "unknown");
@@ -133,7 +136,7 @@ void identify(MLApi& a) {
 void setupApi() {
     auto& a = state().api;
     a.version = ML_API_VERSION;
-    a.loader_version = "0.1.0-mac";
+    a.loader_version = DTM_LOADER_VERSION;
     for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
         auto h = _dyld_get_image_header(i);
         if (h && h->filetype == MH_EXECUTE) { a.game = (uint8_t*)h; break; }
@@ -148,23 +151,30 @@ void setupApi() {
         string value(v ? v : "");
         return config(id, k, value, true);
     };
-    a.KeyPressed = a.KeyHeld = [](const char*, const char*) { return 0; };
+    setupMacInput(a);
     a.KeyName = [](const char* id, const char* key, char* out, int n) {
         string value;
         if (!config(id, key, value, false)) value.clear();
         return copyText(dtm::keyName(value), out, n);
     };
-    a.Card = [](const MLCard*) {};
-    a.Toast = [](const char* text) { logLine("toast", "%s", text ? text : ""); };
+    setupHud(a);
     a.FreeMouse = [](const char*, int) {};
     a.ImGui = [](MLImGui* out) -> int {
         if (!out) return 0;
         *out = {};
         return inFrame && state().bridge.imgui && state().bridge.imgui(out);
     };
-    a.NoticeBottom = [] { return 0.f; };
     a.Controlled = [](uintptr_t) { return uintptr_t(0); };
-    a.PlayerPos = [](uintptr_t, double*) { return 0; };
+    // A provider is selected once, before the first plugin binds.
+    a.PlayerPos = [](uintptr_t site, double* out) {
+        auto query = state().playerPos;
+        if (!query || !site || !out) return 0;
+        double xyz[3] = {NAN, NAN, NAN};
+        if (!query(site, xyz)) return 0;
+        for (auto v : xyz) if (!std::isfinite(v)) return 0;
+        memcpy(out, xyz, sizeof xyz);
+        return 1;
+    };
     a.MachineName = [](uintptr_t, char* out, int n) { if (out && n>0) *out=0; return 0; };
     a.HookCall = [](const char* id, uint32_t, uint32_t, void*, void** orig) {
         if (orig) *orig = nullptr;
@@ -176,29 +186,118 @@ void setupApi() {
     a.Session = [](int* player) { if (player) *player = -1; return 1; };
     a.Simulator = [](uintptr_t, uintptr_t) { return -1; };
 }
+bool connectEngine(NSString* path) {
+    auto& s = state();
+    auto& a = s.api;
+    if (!path) {
+        auto host = reinterpret_cast<decltype(&DTMHostV1)>(dlsym(RTLD_MAIN_ONLY, "DTMHostV1"));
+        if (host) { if (auto b = host()) s.bridge = *b; }
+        s.playerPos = reinterpret_cast<DTMPlayerPosFn>(dlsym(RTLD_MAIN_ONLY, "DTMHostPlayerPos"));
+        s.fleet = DTMFleetQuery(reinterpret_cast<DTMFleetGetter>(dlsym(RTLD_MAIN_ONLY, "DTMHostFleet")));
+        auto world = reinterpret_cast<decltype(&DTMHostWorld)>(dlsym(RTLD_MAIN_ONLY, "DTMHostWorld"));
+        setupWorld(a, world ? world(1) : nullptr);
+        return true;
+    }
+    void* handle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
+    if (!handle) { logLine("adapter", "%s", dlerror()); return false; }
+    auto query = reinterpret_cast<decltype(&DTMAdapterQuery)>(dlsym(handle, "DTMAdapterQuery"));
+    const auto* adapter = query ? query(1) : nullptr;
+    if (!adapter || adapter->version != 1 || adapter->size < offsetof(DTMEngineAdapter, extraEvents) ||
+        !adapter->executableUUID || s.uuid.empty() || s.uuid != adapter->executableUUID ||
+        !adapter->start || (adapter->bridge.frame && !adapter->bridge.imgui)) {
+        logLine("adapter", "rejected: missing API, invalid capabilities or executable UUID mismatch");
+        return false;
+    }
+    auto fleet = adapter->fleet;
+    if (fleet && (fleet->version != DTM_FLEET_VERSION || fleet->size < sizeof *fleet)) {
+        logLine("adapter", "rejected: incompatible fleet API");
+        return false;
+    }
+    s.bridge = adapter->bridge;
+    s.fleet = fleet;
+    s.playerPos = adapter->playerPos;
+    if (adapter->controlled) a.Controlled = adapter->controlled;
+    if (adapter->machineName) a.MachineName = adapter->machineName;
+    if (adapter->session) a.Session = adapter->session;
+    if (adapter->simulator) a.Simulator = adapter->simulator;
+    if (adapter->freeMouse) a.FreeMouse = adapter->freeMouse;
+    setupWorld(a, adapter->world);
+    if (adapter->size >= offsetof(DTMEngineAdapter, extraEvents) + sizeof adapter->extraEvents)
+        s.events.extra = adapter->extraEvents;
+    s.sink = {1, sizeof(DTMEngineSink), a.game_id, s.uuid.c_str(), DTMTick, DTMFrame, DTMWorldFlush,
+              emit<ML_DRAW_ITEM>, emit<ML_TRAILER_ITEM>, trailerMask, emit<ML_PHYSICS_STEP>,
+              emit<ML_MACHINE_PANEL>, emit<ML_CAB_SCREEN>, emit<ML_CAMERA>};
+    s.start = adapter->start;
+    a.engine = s.bridge.tick && s.bridge.frame && s.playerPos && adapter->controlled && adapter->machineName;
+    logLine("adapter", "connected for %s", s.uuid.c_str());
+    return true;
+}
 void load(NSDictionary* spec, const fs::path& root) {
     auto& s = state();
     string id = [spec[@"id"] UTF8String];
-    Mod& m = s.mods[id];
-    m.ini = root / "mod_configs" / (id + ".ini");
-    m.tick = [spec[@"events"] containsObject:@"tick"];
-    m.frame = [spec[@"events"] containsObject:@"frame"];
-    for (NSString* key in spec[@"defaults"])
-        m.defaults[key.UTF8String] = [spec[@"defaults"][key] UTF8String];
+    for (NSString* dep in spec[@"requires"]) {
+        auto it = s.mods.find(dep.UTF8String);
+        if (it == s.mods.end() || !it->second.loaded) {
+            logLine(id.c_str(), "skipped: required mod %s did not initialize",dep.UTF8String);
+            return;
+        }
+    }
+    auto key = modKey(id);
+    Mod& m = s.mods[key];
+    m.settings.file = root / "mod_configs" / (id + ".ini");
+    m.subscriber.name = s.mods.find(key)->first.c_str();
+    for (int ev = 1; ev < ML_EVENT_COUNT; ++ev)
+        if ([spec[@"events"] containsObject:@(dtm::eventNames[ev])]) m.subscriber.events |= 1u << ev;
+    for (NSString* name in spec[@"order"]) {
+        auto k = dtm::canonical(name.UTF8String);
+        string help = [spec[@"help"][name] UTF8String] ?: "";
+        for (char& c : help) if (c == '\n' || c == '\r') c = ' ';
+        m.settings.order.push_back(k);
+        m.settings.entries[k] = {name.UTF8String,[spec[@"defaults"][name] UTF8String],help};
+    }
+    if (!m.settings.order.empty() && !m.settings.refresh(true)) {
+        logLine(id.c_str(), "skipped: cannot safely read or initialize settings");
+        return;
+    }
     void* h = dlopen([spec[@"path"] fileSystemRepresentation], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
     if (!h) { logLine(id.c_str(), "%s", dlerror()); return; }
     auto init = reinterpret_cast<int(*)()>(dlsym(h, "MLModInit"));
     if (!init) { logLine(id.c_str(), "missing MLModInit"); return; }
-    auto ticks = s.ticks.size(), frames = s.frames.size();
     s.initializing = id;
     bool ok = false;
     try { ok = init() != 0; } catch (...) { logLine(id.c_str(), "exception in MLModInit"); }
     s.initializing.clear();
-    if (!ok) { s.ticks.resize(ticks); s.frames.resize(frames); }
+    m.loaded = ok;
+    if (!ok) s.events.rollback(m.subscriber);
     logLine(id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
     // Keep images resident; unloading arbitrary native code is not safe.
 }
 } // namespace
+extern "C" const char* DTMPluginRootV1() { return state().root.c_str(); }
+extern "C" const char* DTMRunLogV1() {
+    // The Windows mod reads the active scene from dirttown.log. On macOS each
+    // launch writes a distinct run log. Never substitute another process's log.
+    static thread_local string path;
+    try {
+        const char* home = getenv("HOME");
+        if (!home) return nullptr;
+        const auto suffix = "."+std::to_string(getpid())+".log";
+        fs::path newest;
+        for (const auto& account : fs::directory_iterator(fs::path(home)/"Library/Application Support/Dirt Town")) {
+            auto id = account.path().filename().string();
+            if (id.empty() || id.find_first_not_of("0123456789") != string::npos || account.is_symlink()) continue;
+            auto logs = account.path()/"log";
+            if (!fs::is_directory(logs) || fs::is_symlink(logs)) continue;
+            for (const auto& e : fs::directory_iterator(logs)) {
+                auto name = e.path().filename().string();
+                if (name.rfind("run.",0) || name.size() < suffix.size() || name.compare(name.size()-suffix.size(),suffix.size(),suffix)) continue;
+                if (!e.is_symlink() && e.is_regular_file() && (newest.empty() || e.last_write_time() > fs::last_write_time(newest))) newest = e.path();
+            }
+        }
+        path = newest.string();
+        return path.empty() ? nullptr : path.c_str();
+    } catch (...) { return nullptr; }
+}
 extern "C" const MLApi* ModLoaderApi(int version) {
     auto& api = state().api;
     return version >= 1 && version <= api.version ? &api : nullptr;
@@ -206,11 +305,11 @@ extern "C" const MLApi* ModLoaderApi(int version) {
 const DTMFleetV1* DTMGetFleetApi(uint32_t version) {
     return version == DTM_FLEET_VERSION ? state().fleet : nullptr;
 }
-void DTMTick(uintptr_t site) { for (auto fn : state().ticks) fn(site); }
+void DTMTick(uintptr_t site) { emit<ML_TICK>(site); }
 void DTMFrame(uintptr_t site) {
     if (inFrame) return;
     inFrame = true;
-    for (auto fn : state().frames) fn(site);
+    emit<ML_FRAME>(site);
     inFrame = false;
 }
 __attribute__((constructor)) static void start() {
@@ -232,17 +331,19 @@ __attribute__((constructor)) static void start() {
         }
         fs::path root([plan[@"root"] fileSystemRepresentation]);
         auto& s = state();
+        s.root = root;
         s.log = root / "mods/modloader.log";
         std::error_code ec;
         fs::create_directories(root / "mod_configs", ec);
         if (ec) { logLine("loader", "cannot create mod_configs"); return; }
-        auto host = reinterpret_cast<const DTMBridge*(*)()>(dlsym(RTLD_MAIN_ONLY, "DTMHostV1"));
-        if (host) { if (auto b = host()) s.bridge = *b; }
         setupApi();
-        auto fleet = reinterpret_cast<DTMFleetGetter>(dlsym(RTLD_MAIN_ONLY, "DTMHostFleet"));
-        s.fleet = DTMFleetQuery(fleet);
-        logLine("loader", "MLApi %d; engine=0 tick=%d frame=%d fleet=%s", ML_API_VERSION,
-                s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
+        logLine("loader", "macOS v%s", s.api.loader_version);
+        if (!connectEngine(plan[@"adapter"])) return;
+        logLine("loader", "MLApi %d; engine=%d tick=%d frame=%d fleet=%s", ML_API_VERSION,
+                s.api.engine, s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
         for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
+        // Refresh the capability log after all mods have had a chance to bind.
+        for (const auto& [id,mod] : s.mods) if (!mod.loaded) logLine(id.c_str(), "not active");
+        if (s.start) s.start(&s.sink);
     }
 }

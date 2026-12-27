@@ -1,85 +1,31 @@
-# Dirt Town macOS loader — arm64 prototype
+# Dirt Town mod loader for Apple Silicon
 
-**[Start here: setup for Windows mod authors and Mac testers](SETUP.md)**
+Build native macOS plugins using the Windows **MLApi v5** SDK. A compatible plugin can share its C++ source and `mod.toml` with Windows. A Windows DLL itself will not run on macOS.
 
-[MIT License](LICENSE) · Includes SDK and example code under the [veilednet notice](upstream/LICENSE) and [Community Loader notice](upstream/community/LICENSE).
+**v4.1.7-rc.2** targets [veilednet 4.1.7](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.7) and [Community Loader 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12). The number identifies the Windows reference, **not full feature parity**. The runtime requires native Steam Dirt Town **0.2.0**, build **`8bc760ee0dcf`** (Steam 27535554). Single-player only. The launcher refuses an unrecognized game UUID.
 
-Load native arm64 plugins into Dirt Town on Apple Silicon. The included example displays a diagnostic panel in the game. The test host provides simulated callbacks; the game does not yet have an engine adapter. A successful `MLBind()` means the API table is present, not that game events work.
-
-## Build and verify
-
-On Apple Silicon with Xcode tools and make. The launcher and test runner are compiled Swift, the loader is Objective-C++, and the example plugin is C++. No Python or downloaded packages are required:
-
-```sh
-make test
-```
-
-This builds `build/libdtm.dylib`, `build/mods/hello/hello.dylib` and two small executables. Tests use a temporary mods directory, not Steam. Expected rejection cases print launcher errors. `build/host` supplies synthetic callbacks, **not** a game site or a valid ImGui context. `build/plain` has no bridge. Do not use either fixture to run real gameplay mods.
-
-## Optional local smoke test (direct launch may restart under Steam)
-
-Close the game first. With Steam running, from this repo:
-
-```sh
-make
-./build/dtm --root "$PWD/build" hello
-```
-
-This directly starts `~/Library/Application Support/Steam/steamapps/common/Dirt Town/Dirt Town` with a process-local `DYLD_INSERT_LIBRARIES` setting. It does not patch, re-sign or replace the game, change Steam launch options or install files in the game directory. Starting the game can still update normal game/profile files. No save needs to be loaded. Look for a **new** `hello: initialized` line in `build/mods/modloader.log`; expect `engine=0 tick=0 frame=0`. Steam relaunch or macOS library restrictions can prevent loading. If no new lines appear, do not assume success or disable OS protections. Quit and launch normally via Steam to run without this loader.
-
-Native plugins have your account's privileges and can crash the process. Use only locally reviewed binaries. No sandbox, crash isolation or hot unload. The launcher loads only named IDs in order, not everything in `mods/`. Keep `--root` pointed at a dedicated trusted directory; if omitted it defaults to the executable's parent. This argument redirects loader files only; plugin-relative paths still use the game's working directory.
-
-### Steam launch options (tested on macOS with build 8bc760ee0dcf)
-
-Direct launch previously initialized the plugin but Steam restarted the game without it. To test a Steam-managed launch, substitute the absolute build directory in both places below. Preserve any previous launch options before testing:
-
-```text
-"/absolute/path/build/dtm" --root "/absolute/path/build" hello --steam-command %command%
-```
-
-The native launcher validates the expanded game executable, forwards trailing arguments without shell evaluation, and keeps inherited libraries for that launch. The test fixture exercises argument forwarding, not Steam's macOS `%command%` expansion. Verify both a new log entry and that the **final** game process still maps `libdtm.dylib` and `hello.dylib`. Restore the old launch options to remove the wrapper.
-
-### Native diagnostics
-
-The loader recognizes the arm64 main executable UUID `CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB` as Dirt Town 0.2.0 (`8bc760ee0dcf`), checked against the native run log. Other UUIDs keep both fields empty. This is a build lookup, not an integrity check. `engine` stays zero.
-
-On recognized builds, `hello` adds a click-through AppKit child panel at the top left and requests Apple's Metal performance HUD for that process. The panel is not ImGui. The HUD, if displayed, reports graphics statistics, not simulation ticks. Neither facility provides vehicle information. Remove the Steam wrapper to launch normally. Close the game before rebuilding loaded libraries.
-
-## Porting a plugin
-
-Targets: [veilednet/DirtTownModLoader v4.1.4](https://github.com/veilednet/DirtTownModLoader/tree/755ca042192628cfa3fc0e950d277897b008bcd5) and [Fabinext/DirtTownCommunityLoader v4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/tree/1e9b15215884f7d28344833bc27bb22cd4f28990). Both use MLApi v5. Define `DTM_COMMUNITY_SDK` to select the Community header in `upstream/community/`. `upstream/modloader.h` and `upstream/LICENSE` are the upstream C SDK and MIT notice. `include/modloader.h` adds macOS `MLBind()` and `ML_MAC_INIT`. Include via `-Iinclude`. See `examples/hello.cpp` and `examples/mod.toml`.
-
-### Zero-edit reference port
-
-`make test` also compiles veilednet's **unchanged** `examples/code_mod/src/hello.cpp` and uses its **unchanged** `examples/code_mod/mod/mod.toml` (vendored as `upstream/hello.cpp` and `upstream/mod.toml`, covered by `upstream/LICENSE`). It separately compiles the corresponding unmodified Community example against the Community header and loads it with that fork's original manifest. The cooperative host verifies initialization, `ML_TICK` registration and the `Ctrl+H` label for both. This does **not** verify the key press, vehicle lookup or HUD inside Dirt Town.
-
-```sh
-make build/windows/hello.dylib
-```
-
-For this style of plugin, pass `-include include/dtm_windows_entry.hpp` **only** when compiling the C++ file defining `DllMain`. It supplies the minimal types, monotonic clock and process-attach adapter used by the example. There is no module handle, detach notification, Win32 runtime or support for arbitrary Windows headers. Use `--windows-manifest` before the mod IDs for reviewed build-independent ports: this permits an omitted `game` and maps `needs = ["<id>.dll"]` to the required native `<id>.dylib`. Explicit build restrictions are still enforced. Never load a renamed Windows DLL.
-
-### Native entry point
-
-1. Compile from source for macOS arm64; no Windows DLL translation. Replace the Windows process-attach entry point with `ML_MAC_INIT { ... }`. Return 1 on success, 0 to discard subscriptions. Keep initializers synchronous, short and independent of game startup. Never throw across callbacks.
-2. Package `mods/<id>/<id>.dylib` plus `mod.toml`. Use `needs = ["<id>.dylib"]`, `game = ["any"]` **only for build-independent code**. The launcher supports one dylib, optional `enabled`, `events` and string `[[setting]]` names/defaults. The native parser reads a TOML subset: one assignment per line, double-quoted JSON-compatible strings, single-line arrays of those strings, booleans, `#` comments and `[[setting]]` with `name`, `default`, optional `help`. Supported metadata: `name`, `version`, `author`, `description`, `loader`. Unknown fields, single-quoted or multiline strings and other tables are rejected. No dependency resolution. Quoted numeric loader requirements `major.minor[.patch]` through 4.1.x are accepted per Community Loader v4.0.12; acceptance does not guarantee engine features. Do not relabel build-specific plugins to force loading.
-3. Use `MLBind()` and check each capability. On arm64, `game` points to a Mach-O header, not a PE image. The API table layout is shared at source level, not a promise of Windows binary compatibility. Never use Windows offsets or assumptions about `long`, calling conventions or object layouts.
-
-| MLApi v5 surface | Current behavior |
+| Goal | Start here |
 | --- | --- |
-| `ModLoaderApi(1..5)`, `MLBind`, `Log` | Live; returns the v5 table, logs to `mods/modloader.log` |
-| `Setting`, `SetSetting` | Declared keys only; flat `mod_configs/<id>.ini`, defaults in memory, atomic writes. Reads hit disk; avoid in hot loops. |
-| `Subscribe` | Init only, matching ID and declared event. `ML_TICK` and `ML_FRAME` require a cooperating host; other events return 0. |
-| `ImGui` | Only during a bridged frame with a provider. No game context currently. |
-| `game_id`, `game_version`, `steam_branch`, `engine` | UUID-based ID and version for known builds; branch empty, engine 0 |
-| `Session`, `Simulator` | Unknown authority: reports non-host session with player -1, simulator -1. Not real multiplayer detection. |
-| `KeyName` | Formats the first key binding as a Windows-style label; like `Setting`, returns full byte length even when truncated. |
-| Key polling, HUD, mouse, site queries, Luau, `HookCall` | Unavailable: zero/null/no-op; toast logged only. No code patching. |
+| Run the examples | [Runtime setup and removal](docs/RELEASE.md) · [GitHub releases](https://github.com/bu5hm4nn/macos-dirt-town-loader/releases) |
+| Port or write a mod | [SDK quickstart](docs/SDK.md) · [Machine Info source](examples/machine_info/machine_info.cpp) |
+| Build from source or contribute | [Build, test and package](SETUP.md) |
 
-## Engine integration and optional extensions
+See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release comparison.
 
-See the [proposed optional Fleet API](docs/fleet.md) for a portable interface to game-specific operations beyond MLApi. The API and cooperative provider discovery exist; live engine backends do not.
+## What works
 
-When porting a plugin, list the events and services it requires. Check each subscription and optional API at startup. If a required service is missing, disable the affected feature and log which service was unavailable.
+| Surface | Evidence and limits |
+| --- | --- |
+| Tick and frame | Live `ML_TICK` after a host site step and `ML_FRAME` inside Dear ImGui. Menu sites can tick. Frames without a fresh step receive site `0`. |
+| Vehicle and HUD | Live `Controlled`, `MachineName`, `PlayerPos`, keyboard shortcuts, paper cards, toasts, game fonts and ImGui. [Telemetry](examples/telemetry/telemetry.cpp) also uses optional read-only [Fleet queries](docs/fleet.md). |
+| Configuration | `Setting`, `SetSetting`, `KeyName`, `KeyHeld`, `KeyPressed`, per-mod INIs and explicit dependency ordering. [DrRak72’s Mod Settings](upstream/mod-settings/PROVENANCE.md) opened and changed a binding in-game using its original sources and a private compatibility shim. |
+| Other events | Dispatch for the other seven SDK events is tested with a synthetic adapter only. No live event sources for them in this release. |
+| Not available in the runtime | Windows `HookCall`, arbitrary Win32 calls, F10 spawner, extended Luau, multiplayer authority, data overrides, hot unloading, and vehicle control. |
 
-`include/bridge.h` is a proposed cooperative host contract. A real integration must provide valid site lifetimes and frame timing on the game thread, the matching ImGui context and allocators, and validated game-specific controls and session authority. The synthetic host proves only callback plumbing. Do not substitute a timer or pretend a render callback is a simulation step.
+Native plugins run with your account's permissions. Load only code you trust. This project is unofficial and is not affiliated with the game’s publisher.
+
+## How it fits together
+
+The launcher checks the game build and paired source host, then starts the native game. The [Follow Your Feet v0.13.0 host](https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-/tree/cef1545088307da676145b22593a00eaa743406b) supplies game integration. A single guest bridge translates its callbacks into MLApi. Your mod does **not** need the host SDK. The native loader only loads plugins named in the launch options.
+
+[MIT license](LICENSE). Third-party notices: [veilednet](upstream/LICENSE), [Fabinext](upstream/community/LICENSE), [Follow Your Feet](src/fyf/LICENSE), [DrRak72](upstream/mod-settings/LICENSE) and [setting parser](upstream/mod-settings/third_party/veil-sdk/LICENSE). Runtime archives also include the bundled Dear ImGui license.

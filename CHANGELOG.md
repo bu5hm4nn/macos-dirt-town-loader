@@ -1,0 +1,40 @@
+# Changelog
+
+The base version follows [veilednet’s Windows loader](https://github.com/veilednet/DirtTownModLoader/blob/v4.1.7/CHANGELOG.md). The `-rc.N` suffix counts macOS candidates. Matching version numbers do not imply matching game builds or features. The macOS entries below describe this project; the Windows comparison is reference history, not a list of older Mac releases.
+
+## Unreleased
+
+## 4.1.7-rc.2 — macOS developer preview
+
+**Requires:** Apple Silicon, native Steam Dirt Town 0.2.0 `8bc760ee0dcf` (Steam 27535554), single player. **SDK:** MLApi v5, unchanged.
+
+### Fixed on macOS
+
+- Mod Settings no longer closes immediately when a render frame falls between simulation steps. The compatibility shim keeps a short-lived UI identity without passing stale game pointers to other plugins.
+- Machine Info’s shortcut can be changed through Mod Settings. In live gameplay, Apply updated the HUD and saved the new value in `mod_configs/machine_info.ini`.
+
+### Added on macOS
+
+- Separate runtime and SDK downloads. The runtime includes a Steam launch-line helper, Machine Info, Mod Settings and optional read-only Telemetry. The SDK includes both Windows header sets, build helpers and two shared-source examples.
+- The source-built Follow Your Feet v0.13.0 bridge provides post-step and ImGui frame callbacks, position and machine queries, mouse release, and the game’s Roboto and Courier Prime font roles. Menu sites can also tick.
+- Windows-style manifests support explicitly selected dependencies, required files, scalar defaults and help text. The loader creates INIs, preserves comments and reads edits without restarting.
+- Versioning now tracks the Windows reference release. The earlier local `0.2.0-rc.1` was a test build, not a separate Windows compatibility target.
+
+### Tested and limited
+
+- Live on `8bc760ee0dcf`: walking and vehicle transitions, position, telemetry, projected marker, and changing a key binding in DrRak72’s Mod Settings 1.3.1. Both reference SDK examples also run in macOS test hosts.
+- Only `ML_TICK` and `ML_FRAME` have live game sources. Seven other event types have dispatcher tests only. No live F10 spawner, extended Luau, multiplayer authority, `HookCall`, data overrides or hot unloading. Staging4 and staging5 are not supported.
+- Upgrade: keep your `mod_configs/` files, extract into a new directory and regenerate the Steam launch line. The packaged Mod Settings shortcut is **Ctrl+Shift+O** (letter O).
+
+## Windows 4.1.x reference history
+
+| Windows release | Upstream change relevant to modders | macOS status in this candidate |
+| --- | --- | --- |
+| [4.1.7](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.7) | Added staging5 `d92831bb5c11`; updated mouse capture, deliveries, events, Luau and data handling. SDK v5 unchanged. | Same SDK declarations. No staging5 engine support. |
+| [4.1.6](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.6) | Fixed `world.move` after removing a machine and logged failed moves. | Sparse-slot and failure tests with a synthetic provider only. |
+| [4.1.5](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.5) | Added staging5 `b9b1e6c63227`; fixed on-foot `PlayerPos` without F10 or Luau. | Walker position verified on the public build only. |
+| [4.1.4](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.4) | Fixed F10 delivery fallback from a seat. | No live F10 backend. |
+| [4.1.3](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.3) | Added staging4 `778e4f870e24`. | No staging4 engine support. |
+| [4.1.2](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.2) | Added staging4 `c0b48cb517ec`, corrected walker position and increased subscriptions to 32 per event. | Same subscription limit; on-foot queries tested on the public build. |
+| [4.1.1](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.1) | Restored the F10 default on clean installs. | Not applicable without the spawner. |
+| [4.1.0](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.0) | Added game build `8bc760ee0dcf` and updated machine lists and delivery rules. | This is the verified Mac game build, not a claim of delivery support. |

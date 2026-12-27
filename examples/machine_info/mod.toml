@@ -1,0 +1,12 @@
+name = "Machine Info"
+version = "0.1.0"
+loader = "2.0"
+game = ["any"]
+enabled = true
+needs = ["machine_info.dll"]
+events = ["tick"]
+
+[[setting]]
+name = "display"
+default = "Ctrl+Shift+M"
+help = "Toggle the controlled machine's model name and position."

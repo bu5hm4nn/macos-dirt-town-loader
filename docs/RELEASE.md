@@ -1,0 +1,41 @@
+# Dirt Town macOS runtime · v4.1.7-rc.2
+
+For Apple Silicon and native macOS Steam Dirt Town 0.2.0 (`8bc760ee0dcf`, Steam 27535554). Single-player developer preview. No compiler, Python, CrossOver, Windows DLLs or separate host installation required. The Windows loader version is the SDK target, not a feature-parity claim.
+
+## Install
+
+1. Close Dirt Town and back up your saves. Download the **arm64 ZIP**, not the SDK or GitHub’s source archive. To verify it, download the matching `.sha256` beside it and run `shasum -a 256 -c DirtTown-macOS-4.1.7-rc.2-arm64.zip.sha256` from that folder.
+2. Extract the ZIP to a permanent, writable folder. Keep its contents together. If upgrading, copy your old `mod_configs/` files before launching. The binaries are locally signed, not notarized. If macOS blocks them, use the [source build](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/SETUP.md) instead of disabling security protections.
+3. Open Terminal. Type `cd `, drag the extracted **folder** into Terminal and press Return. Run:
+
+   ```sh
+   bash steam-options.sh
+   ```
+
+   This checks the installation and prints one Steam launch line. It does not launch anything. Expect `mode=macloader` and both mod names. The default Steam library is `~/Library/Application Support/Steam/steamapps/common/Dirt Town`.
+4. Copy only the line starting with the quoted path to `dtm-source` and ending in `%command%`. In Steam → Library → Dirt Town → Properties → General, save your previous **Launch Options** and replace them with that line. Do not combine loaders.
+5. Press Play and open a single-player site. Use **Control**, not Command. Try the shortcuts during active gameplay, not in the pause menu.
+
+| Plugin ID | Shortcut | What to expect |
+| --- | --- | --- |
+| `machine_info` | Ctrl+Shift+M | Toggle the model and position card. A saved binding overrides this default. |
+| `rak_modsettings` | Ctrl+Shift+O (letter O) | Open or close Mod Settings. Select Machine Info, edit a shortcut and click Apply changes. |
+| `telemetry` | Ctrl+Shift+T | Optional vehicle panel with estimated speed, heading, terrain height and a projected marker. |
+
+## Change the mod list
+
+Put native plugins in `mods/<id>/<id>.dylib` alongside `mod.toml`. Run the helper again with **all** desired IDs and replace the old launch line. Example:
+
+```sh
+bash steam-options.sh machine_info rak_modsettings telemetry
+```
+
+Only selected IDs load. Include dependencies explicitly. Do not place plugins in `macloader/mods/`; that directory belongs to the bridge. The loader creates editable `mod_configs/<id>.ini` files. Native plugins are not sandboxed.
+
+## Troubleshooting and removal
+
+- **No launch line:** check the reported path, game build and filenames. A mismatched host and launcher must be replaced as a pair. Do not rename a Windows DLL.
+- **No panel:** check `macloader/macloader.log` for bridge registration and `mods/modloader.log` for `engine=1 tick=1 frame=1`, `machine_info: initialized` and `rak_modsettings: Ready`. Check your saved shortcuts. If a third-party plugin fails, regenerate the line without it.
+- **Undo:** quit the game, restore your previous Steam launch options, then start normally. Do this before moving or deleting the runtime. No game executable replacement is needed.
+
+See `CHANGELOG.md` for the Windows comparison. RC2 fixes the settings panel closing on a render frame between simulation steps. The Apply action and on-disk binding were verified in gameplay. Pause-menu and Escape behavior may differ from Windows. This runtime does not provide vehicle control, F10, extended Luau, multiplayer support or Windows binary compatibility. See the [project](https://github.com/bu5hm4nn/macos-dirt-town-loader) for the full capability table. Revision and licenses are included with the archive.

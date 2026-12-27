@@ -2,6 +2,10 @@
 #include <cassert>
 #include <cstdlib>
 #ifndef PLAIN
+int DTMHostPlayerPos(uintptr_t site, double* xyz) {
+    xyz[0] = 1; xyz[1] = 2; xyz[2] = 3;
+    return site == 42;
+}
 const DTMBridge* DTMHostV1() {
     static const DTMBridge bridge{1, 1, [](MLImGui*) { return 1; }};
     return &bridge;
@@ -17,6 +21,13 @@ int main(int argc, char** argv) {
     assert(get && !get(0) && !get(6) && get(1) == MLBind());
     auto a = MLBind();
     assert(a && !a->engine && !a->luau && a->game);
+    if (getenv("DTM_EXPECT_REJECTION")) return 0;
+    double pos[3]{};
+#ifdef PLAIN
+    assert(!a->PlayerPos(42, pos));
+#else
+    assert(a->PlayerPos(42, pos) && pos[0] == 1 && pos[1] == 2 && pos[2] == 3);
+#endif
     int player = 0;
     assert(a->Session(&player) && player == -1 && a->Simulator(0,0) == -1);
     MLImGui gui{};
@@ -30,7 +41,7 @@ int main(int argc, char** argv) {
         assert(a->SetSetting("hello", "say hello", "PageDown or O"));
         assert(a->KeyName("hello", "say hello", small, 4) == 4 && !strcmp(small, "PgD"));
         assert(a->SetSetting("hello", "say hello", nullptr));
-        assert(a->Setting("hello", "say hello", small, 4) == 0 && !small[0]);
+        assert(a->Setting("HELLO", "Say__Hello", small, 4) == 6 && !strcmp(small, "Ctr"));
     } else {
         assert(a->SetSetting("hello", "greeting", "welcome"));
     }

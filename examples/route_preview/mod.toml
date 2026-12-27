@@ -1,0 +1,12 @@
+name = "Route Preview"
+version = "0.1.0"
+loader = "2.0"
+game = ["any"]
+enabled = true
+needs = ["route_preview.dll"]
+events = []
+
+[[setting]]
+name = "route directory"
+default = "mods/route_preview"
+help = "Folder containing network.txt and endpoints.txt, relative to the game or absolute."

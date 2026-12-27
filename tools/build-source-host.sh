@@ -1,0 +1,82 @@
+#!/bin/bash
+# Build the pinned source host and two ImGui plugins. No downloads or game writes.
+set -euo pipefail
+repo=$1
+revision=cef1545088307da676145b22593a00eaa743406b
+export GIT_NO_REPLACE_OBJECTS=1
+if [[ $(git -C "$repo" rev-parse --verify HEAD) != "$revision" ]]; then
+    echo "Expected Follow Your Feet v0.13.0 ($revision) in $repo" >&2
+    exit 1
+fi
+project=$PWD
+mkdir -p build/source-host build/mods build/mod_configs
+work=$(mktemp -d "$PWD/build/source-host/.compile.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git -C "$repo" archive "$revision" src include third_party/imgui LICENSE | tar -xf - -C "$work"
+(
+    cd "$work"
+    mkdir obj
+    cxx=(xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -O2 -Wall -Wextra -Ithird_party/imgui -I"$project/include")
+    for f in third_party/imgui/*.cpp; do
+        "${cxx[@]}" -DNDEBUG -c "$f" -o "obj/${f##*/}.o"
+    done
+    # Exclude the development command watcher. Satisfy its two call sites with no-ops.
+    printf '%s\n' '#include "loader.h"' 'void ml_devcmd_init(const char* root) { (void)root; }' \
+        'void ml_devcmd_tick(uintptr_t site) { (void)site; }' > src/no_devcmd.c
+    for f in src/*.c; do
+        [[ $f != src/devcmd.c ]] || continue
+        xcrun --sdk macosx clang -arch arm64 -O2 -Wall -Wextra -c "$f" -o "obj/${f##*/}.o"
+    done
+    for f in src/*.cpp; do
+        "${cxx[@]}" -DNDEBUG -fvisibility=hidden -c "$f" -o "obj/${f##*/}.o"
+    done
+    "${cxx[@]}" -c "$project/src/fyf/font_catalog.cpp" -o obj/font_catalog.o
+    "${cxx[@]}" -dynamiclib -o libdtmodloader.dylib obj/*.o -lobjc -lz \
+        -framework CoreFoundation -framework CoreGraphics -framework ImageIO
+    codesign --force --sign - libdtmodloader.dylib
+    codesign --verify --strict libdtmodloader.dylib
+
+    # Use the same ImGui revision as the host. Export only the plugin entry.
+    plugins=(-dynamiclib -Wl,-exported_symbol,_MLModInit)
+    "${cxx[@]}" "${plugins[@]}" -include dtm_windows_entry.hpp \
+        "$project/examples/telemetry/telemetry.cpp" obj/imgui*.o -o telemetry.dylib
+    "${cxx[@]}" -Wl,-export_dynamic "$project/tests/telemetry.cpp" obj/font_catalog.o obj/imgui*.o -o test-telemetry
+    ./test-telemetry "$work/telemetry.dylib"
+
+    rak="$project/upstream/mod-settings"
+    dest="$work/Mod Settings test/mods/rak_modsettings"
+    mkdir -p "$dest"
+    cp "$rak/mod/mod.toml" "$dest/"
+    cp "$rak/LICENSE" "$dest/LICENSE"
+    cp "$rak/third_party/veil-sdk/LICENSE" "$dest/VEIL-SDK-LICENSE"
+    cp third_party/imgui/LICENSE.txt "$dest/IMGUI-LICENSE.txt"
+    "${cxx[@]}" -Wl,-export_dynamic "$project/tests/mod-settings.cpp" obj/imgui*.o -o test-mod-settings
+    for sdk in community veilednet; do
+        extra=(-std=c++20)
+        if [[ $sdk == community ]]; then extra+=(-DDTM_COMMUNITY_SDK); fi
+        "${cxx[@]}" "${extra[@]}" "${plugins[@]}" -include "$project/compat/mod-settings/frame.hpp" \
+            -I"$project/compat/mod-settings" -I"$rak/third_party/veil-sdk" \
+            "$rak/src/rak_modsettings.cpp" obj/imgui*.o -o "$dest/rak_modsettings.dylib"
+        ./test-mod-settings "$dest/rak_modsettings.dylib" "$work/Mod Settings test"
+    done
+)
+lib="$work/libdtmodloader.dylib"
+digest=$(shasum -a 256 < "$lib" | awk '{print $1}')
+sh tests/check-host.sh "$lib" build/macloader/mods/dtm_bridge/dtm_bridge.dylib "$digest"
+printf 'enum SourceHost { static let sha256 = "%s" }\n' "$digest" > "$work/SourceHost.swift"
+cp src/Launch.swift "$work/main.swift"
+xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 -O -D DTM_SOURCE_HOST \
+    "$work/main.swift" "$work/SourceHost.swift" -o "$work/dtm-source"
+cp "$work/LICENSE" build/source-host/LICENSE
+cp "$work/third_party/imgui/LICENSE.txt" build/source-host/IMGUI-LICENSE.txt
+mkdir -p build/mods/{telemetry,rak_modsettings}
+cp "$work/Mod Settings test/mods/rak_modsettings/"* build/mods/rak_modsettings/
+cp examples/telemetry/mod.toml build/mods/telemetry/
+cp "$work/third_party/imgui/LICENSE.txt" build/mods/telemetry/IMGUI-LICENSE.txt
+mv -f "$work/telemetry.dylib" build/mods/telemetry/telemetry.dylib
+mv -f "$lib" build/source-host/libdtmodloader.dylib
+mv -f "$work/dtm-source" build/dtm-source
+if [[ ! -e build/mod_configs/rak_modsettings.ini && ! -L build/mod_configs/rak_modsettings.ini ]]; then
+    printf 'open settings = Ctrl+Shift+O\n' > build/mod_configs/rak_modsettings.ini
+fi
+printf 'Follow Your Feet %s\nSHA-256 %s\n' "$revision" "$digest"

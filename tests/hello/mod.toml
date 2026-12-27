@@ -9,3 +9,8 @@ events = ["tick", "frame"]
 [[setting]]
 name = "greeting"
 default = "hello"
+
+[[setting]]
+name = "test HUD"
+default = "Ctrl+Shift+H"
+help = "Show the native toast and hold to display the example card."

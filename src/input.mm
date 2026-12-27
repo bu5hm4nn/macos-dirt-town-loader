@@ -1,0 +1,71 @@
+#import <AppKit/AppKit.h>
+#include "input.hpp"
+#include <array>
+
+namespace {
+using dtm::Input;
+Input& input() { static Input buttons; return buttons; }
+// Physical macOS virtual key positions, US layout. Function and navigation keys
+// use hardware codes too, so no text entered in the game is inspected.
+const char* button(NSEvent* e) {
+    if (e.type == NSEventTypeOtherMouseDown || e.type == NSEventTypeOtherMouseUp) {
+        switch (e.buttonNumber) {
+            case 2: return "Mouse3";
+            case 3: return "Mouse4";
+            case 4: return "Mouse5";
+            default: return nullptr;
+        }
+    }
+    static const std::array<const char*, 128> codes = {
+        "A","S","D","F","H","G","Z","X","C","V",nullptr,"B","Q","W","E","R",
+        "Y","T","1","2","3","4","6","5","=","9","7","-","8","0","]","O",
+        "U","[","I","P","Enter","L","J","'","K",";","\\",",","/","N","M",".",
+        "Tab","Space","`","Bksp",nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
+        "F17","Num.",nullptr,"Num*",nullptr,"Num+",nullptr,nullptr,nullptr,nullptr,nullptr,"Num/","Enter",nullptr,"Num-","F18",
+        "F19","=","Num0","Num1","Num2","Num3","Num4","Num5","Num6","Num7","F20","Num8","Num9",nullptr,nullptr,nullptr,
+        "F5","F6","F7","F3","F8","F9",nullptr,"F11",nullptr,"F13","F16","F14",nullptr,"F10",nullptr,"F12",
+        nullptr,"F15","Ins","Home","PgUp","Del","F4","End","F2","PgDn","F1","Left","Right","Down","Up",nullptr
+    };
+    return e.keyCode < codes.size() ? codes[e.keyCode] : nullptr;
+}
+const MLApi* api;
+int query(const char* mod, const char* name, bool edge) {
+    if (!NSThread.isMainThread || !mod || !name || !NSApp.active || !NSApp.keyWindow) return 0;
+    if (input().held.empty()) {
+        if (edge) input().previous.erase({mod,name});
+        return 0;
+    }
+    char text[256]{};
+    int n = api->Setting(mod, name, text, sizeof text);
+    if (n <= 0 || n >= int(sizeof text)) return 0;
+    return input().query(mod, name, text, edge);
+}
+}
+void setupMacInput(MLApi& table) {
+    api = &table;
+    table.KeyHeld = [](const char* m, const char* k) { return query(m,k,false); };
+    table.KeyPressed = [](const char* m, const char* k) { return query(m,k,true); };
+    dispatch_async(dispatch_get_main_queue(), ^{
+        auto center = NSNotificationCenter.defaultCenter;
+        for (NSNotificationName event in @[NSApplicationDidResignActiveNotification, NSWindowDidResignKeyNotification]) {
+            [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) { input().reset(); }];
+        }
+        auto mask = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged |
+                    NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp;
+        [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent*(NSEvent* e) {
+            if (!NSApp.active || !NSApp.keyWindow) return e;
+            auto flags = e.modifierFlags;
+            auto& in = input();
+            in.modifiers = ((flags & NSEventModifierFlagControl) ? Input::Ctrl : 0) |
+                           ((flags & NSEventModifierFlagOption) ? Input::Alt : 0) |
+                           ((flags & NSEventModifierFlagShift) ? Input::Shift : 0) |
+                           ((flags & NSEventModifierFlagCommand) ? Input::Command : 0);
+            if (e.type == NSEventTypeFlagsChanged) return e;
+            if (auto key = button(e)) {
+                if (e.type == NSEventTypeKeyDown || e.type == NSEventTypeOtherMouseDown) in.held.insert(key);
+                else in.held.erase(key);
+            }
+            return e;
+        }];
+    });
+}

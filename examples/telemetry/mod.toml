@@ -1,0 +1,12 @@
+name = "Vehicle Telemetry"
+version = "0.1.0"
+loader = "2.0"
+game = ["any"]
+enabled = true
+needs = ["telemetry.dll"]
+events = ["tick", "frame"]
+
+[[setting]]
+name = "display"
+default = "Ctrl+Shift+T"
+help = "Toggle the read-only vehicle panel and projected origin marker."

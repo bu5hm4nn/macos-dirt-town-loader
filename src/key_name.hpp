@@ -6,7 +6,7 @@
 
 namespace dtm {
 // Key labels follow veilednet v4.1.4 src/mod_config.cpp (MIT, upstream/LICENSE).
-// Display names only: a valid label does not mean input polling is available.
+// Normalize key labels for display and the native input adapter.
 inline std::string chip(std::string key) {
     static const std::map<std::string,std::string> labels = {
         {"pageup","PgUp"},{"pgup","PgUp"},{"pagedown","PgDn"},{"pgdn","PgDn"},{"pgdown","PgDn"},
@@ -42,7 +42,7 @@ inline std::string chip(std::string key) {
     if (label.empty()) return {};
     return std::string(ctrl ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (shift ? "Shift+" : "") + label;
 }
-inline std::string keyName(std::string text) {
+inline std::pair<std::string,std::string> bindings(std::string text) {
     for (char& c : text) c = char(std::tolower((unsigned char)c));
     std::istringstream input(text);
     std::string part, first, word;
@@ -52,6 +52,9 @@ inline std::string keyName(std::string text) {
         part.clear();
     }
     auto last = chip(part);
-    return first.empty() || last.empty() ? last : first;
+    if (last.empty()) return {};
+    if (first.empty()) return {last, {}};
+    return {first, last};
 }
+inline std::string keyName(const std::string& text) { return bindings(text).first; }
 } // namespace dtm

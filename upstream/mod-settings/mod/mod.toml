@@ -1,0 +1,14 @@
+name = "Mod Settings"
+version = "1.3.1"
+author = "rak"
+description = "Open Mod Settings from the Escape menu or press Ctrl+Insert during a match."
+loader = "4.0"
+game = ["8bc760ee0dcf"]
+enabled = true
+needs = ["rak_modsettings.dll"]
+events = ["tick", "frame"]
+
+[[setting]]
+name = "open settings"
+default = "Ctrl+Insert"
+help = "Open or close Mod Settings during a match."

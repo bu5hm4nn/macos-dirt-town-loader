@@ -1,5 +1,7 @@
 import Foundation
 import Darwin
+import CryptoKit
+import MachO
 
 struct LaunchError: Error, CustomStringConvertible {
     let description: String
@@ -11,8 +13,14 @@ struct Plugin: Encodable {
     let path: String
     var events: [String] = []
     var defaults: [String: String] = [:]
+    var help: [String: String] = [:]
+    var order: [String] = []
+    var requires: [String] = []
+    var needs: [String] = []
+    var games: [String] = []
 }
 struct Plan: Encodable {
+    let adapter: String?
     let game: String
     let root: String
     let mods: [Plugin]
@@ -25,16 +33,26 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
     var settings = [[String: String]]()
     var enabled = true
     let decoder = JSONDecoder()
+    var pending = ""
     for (index, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
         let error = LaunchError("\(id)/mod.toml:\(index+1): unsupported or invalid entry")
         var quoted = false, escaped = false
-        let content = line.prefix { ch in
+        var content = line.prefix { ch in
             if escaped { escaped = false; return true }
             if quoted && ch == "\\" { escaped = true }
             else if ch == "\"" { quoted.toggle() }
             return quoted || ch != "#"
         }.trimmingCharacters(in: .whitespaces)
+        if quoted { throw error }
         if content.isEmpty { continue }
+        if !pending.isEmpty {
+            content = pending + " " + content
+            pending = ""
+        }
+        if let split = content.firstIndex(of: "="), content[content.index(after: split)...].trimmingCharacters(in: .whitespaces).hasPrefix("["), !content.hasSuffix("]") {
+            pending = content
+            continue
+        }
         if content == "[[setting]]" { settings.append([:]); continue }
         guard !quoted, let eq = content.firstIndex(of: "=") else { throw error }
         let key = content[..<eq].trimmingCharacters(in: .whitespaces)
@@ -45,19 +63,29 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
         }
         if !settings.isEmpty {
             let i = settings.count - 1
-            guard ["name", "default", "help"].contains(key), settings[i][key] == nil else { throw error }
-            settings[i][key] = try decode(String.self)
+            guard ["name", "default", "help", "control", "options", "min", "max", "step"].contains(key), settings[i][key] == nil else { throw error }
+            if key == "options" {
+                _ = try decode([String].self)
+                settings[i][key] = raw
+            } else if ["default", "min", "max", "step"].contains(key), !raw.hasPrefix("\"") {
+                if raw == "true" || raw == "false" { settings[i][key] = raw }
+                else if let integer = Int64(raw) { settings[i][key] = String(integer) }
+                else if let number = Double(raw), number.isFinite {
+                    settings[i][key] = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), number)
+                } else { throw error }
+            } else { settings[i][key] = try decode(String.self) }
             continue
         }
         guard headers.insert(key).inserted else { throw error }
         switch key {
         case "enabled": enabled = try decode(Bool.self)
         case "events": plugin.events = try decode([String].self)
-        case "needs":
-            let needs = try decode([String].self)
-            guard needs == [id + ".dylib"] || (windows && needs == [id + ".dll"]) else { throw error }
+        case "needs": plugin.needs = try decode([String].self)
+        case "requires": plugin.requires = try decode([String].self).map { $0.lowercased() }
         case "game":
-            guard try decode([String].self) == ["any"] else { throw error }
+            let list = raw.hasPrefix("[") ? try decode([String].self) : [try decode(String.self)]
+            guard !list.isEmpty else { throw error }
+            plugin.games = list.map { $0.lowercased() }
         case "loader":
             // Community Loader 4.0.12 accepts veilednet's numbering through 4.1.x.
             let version = try decode(String.self)
@@ -71,14 +99,21 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
         default: throw error
         }
     }
+    guard pending.isEmpty else { throw LaunchError("\(id): unterminated array") }
     guard enabled else { return nil }
-    guard headers.contains("needs"), windows || headers.contains("game") else { throw LaunchError("\(id): missing game or needs") }
+    guard windows || (plugin.needs.contains(binary.lastPathComponent) && headers.contains("game")) else { throw LaunchError("\(id): missing game or native library in needs") }
+    var declared = Set<String>()
     for row in settings {
         guard let key = row["name"], let value = row["default"], !key.isEmpty,
               key == key.trimmingCharacters(in: .whitespaces), !key.hasPrefix("#"), !key.hasPrefix(";"),
               !key.contains("="), (key + value).rangeOfCharacter(from: CharacterSet(charactersIn: "\r\n\0")) == nil,
-              plugin.defaults[key] == nil else { throw LaunchError("\(id): malformed or duplicate setting") }
+              !key.hasPrefix("["),
+              !(row["help"] ?? "").contains("\0") else { throw LaunchError("\(id): malformed setting") }
+        let canonical = key.lowercased().split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "_" }).joined(separator: " ")
+        guard !canonical.isEmpty, declared.insert(canonical).inserted else { throw LaunchError("\(id): duplicate or empty setting") }
         plugin.defaults[key] = value
+        plugin.order.append(key)
+        plugin.help[key] = row["help"]
     }
     return plugin
 }
@@ -87,21 +122,93 @@ func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
     guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
         throw LaunchError("Invalid plugin ID: \(id)")
     }
+    if id.hasPrefix("_") { return nil }
     let folder = root.appendingPathComponent("mods/\(id)")
     let file = folder.appendingPathComponent("mod.toml")
     let binary = folder.appendingPathComponent("\(id).dylib")
     for url in [file, binary] {
         guard url.resolvingSymlinksInPath().path == url.path else { throw LaunchError("Unexpected symlink: \(url.path)") }
     }
-    let spec = try manifest(String(contentsOf: file, encoding: .utf8), id: id, binary: binary, windows: windows)
-    if spec != nil, try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
-        throw LaunchError("Not a regular file: \(binary.path)")
+    let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+    guard info.isRegularFile == true, let bytes = info.fileSize, bytes <= 1024*1024 else {
+        throw LaunchError("\(id): expected a regular manifest up to 1 MiB")
+    }
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    guard let spec = try manifest(contents.hasPrefix("\u{feff}") ? String(contents.dropFirst()) : contents, id: id, binary: binary, windows: windows) else { return nil }
+    for need in spec.needs + [binary.lastPathComponent] {
+        let name = need.replacingOccurrences(of: "\\", with: "/")
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+        guard !name.contains(":"), !name.contains("\0"), !parts.contains(where: { $0.isEmpty || $0 == ".." || $0 == "." }) else {
+            throw LaunchError("\(id): unsafe required file")
+        }
+        let dll = windows && name.lowercased() == id.lowercased() + ".dll"
+        let url = dll ? binary : folder.appendingPathComponent(name)
+        guard (dll || !name.lowercased().hasSuffix(".dll")), url.resolvingSymlinksInPath().path == url.path,
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            throw LaunchError("\(id): unsupported or missing required file \(name)")
+        }
     }
     return spec
 }
 
+// Only reorder explicitly selected mods. A manifest cannot authorize another binary.
+func resolve(_ mods: [Plugin], game: URL) throws -> [Plugin] {
+    var selected = [String:Plugin](), ordered = [Plugin]()
+    for mod in mods {
+        let id = mod.id.lowercased()
+        guard selected[id] == nil else { throw LaunchError("Duplicate mod ID: \(mod.id)") }
+        if !mod.games.isEmpty && !mod.games.contains("any") {
+            guard mod.games.contains("8bc760ee0dcf"), try nativeUUID(game) == "CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB" else {
+                throw LaunchError("\(mod.id): no matching verified native game build")
+            }
+        }
+        selected[id] = mod
+    }
+    var visiting = Set<String>(), loaded = Set<String>()
+    func visit(_ id: String) throws {
+        if loaded.contains(id) { return }
+        guard let mod = selected[id] else { throw LaunchError("Required mod not selected or disabled: \(id)") }
+        guard visiting.insert(id).inserted else { throw LaunchError("Dependency cycle at \(id)") }
+        for dependency in mod.requires { try visit(dependency) }
+        visiting.remove(id)
+        loaded.insert(id)
+        ordered.append(mod)
+    }
+    for mod in mods { try visit(mod.id.lowercased()) }
+    return ordered
+}
+
+// The supported Steam executable is a thin native arm64 image. Reject other
+// images before starting an external provider, not only after loading it.
+func nativeUUID(_ image: URL) throws -> String {
+    let data = try Data(contentsOf: image, options: .mappedIfSafe)
+    let invalid = LaunchError("Missing or invalid arm64 executable UUID: \(image.path)")
+    return try data.withUnsafeBytes { bytes in
+        var offset = MemoryLayout<mach_header_64>.size
+        guard bytes.count >= offset else { throw invalid }
+        let header = bytes.loadUnaligned(as: mach_header_64.self)
+        guard header.magic == MH_MAGIC_64, header.cputype == CPU_TYPE_ARM64,
+              header.filetype == MH_EXECUTE, Int(header.sizeofcmds) <= bytes.count - offset else { throw invalid }
+        let end = offset + Int(header.sizeofcmds)
+        for _ in 0..<header.ncmds {
+            guard end - offset >= MemoryLayout<load_command>.size else { throw invalid }
+            let command = bytes.loadUnaligned(fromByteOffset: offset, as: load_command.self)
+            let size = Int(command.cmdsize)
+            guard size >= MemoryLayout<load_command>.size, size <= end - offset else { throw invalid }
+            if command.cmd == LC_UUID {
+                guard size == MemoryLayout<uuid_command>.size else { throw invalid }
+                return UUID(uuid: bytes.loadUnaligned(fromByteOffset: offset, as: uuid_command.self).uuid).uuidString
+            }
+            offset += size
+        }
+        throw invalid
+    }
+}
+
 func launch() throws {
-    let usage = "usage: dtm [--game PATH] [--root DIR] [--windows-manifest] MOD ... [--steam-command %command%]"
+    let usage = "usage: dtm [--check] [--game PATH] [--root DIR] [--adapter PATH | --macloader PATH] [--windows-manifest] MOD ... [--steam-command %command%]"
+    var checkOnly = false
+    var adapter: String?, macloader: URL?
     var windows = false
     let fm = FileManager.default
     var game = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Steam/steamapps/common/Dirt Town/Dirt Town")
@@ -114,14 +221,23 @@ func launch() throws {
             guard let path = args.popFirst() else { throw LaunchError(usage) }
             if arg == "--game" { game = URL(fileURLWithPath: path) }
             else { customRoot = URL(fileURLWithPath: path) }
+        case "--adapter", "--macloader":
+            guard adapter == nil, macloader == nil, let path = args.popFirst() else { throw LaunchError(usage) }
+            let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+            guard url.pathExtension == "dylib", try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw LaunchError("Expected a trusted native adapter dylib")
+            }
+            if arg == "--macloader" { macloader = url }
+            else { adapter = url.path }
         case "--windows-manifest": windows = true
+        case "--check": checkOnly = true
         case "--steam-command": steam = Array(args); args = []
         default:
             guard !arg.hasPrefix("-") else { throw LaunchError(usage) }
             if !names.contains(arg) { names.append(arg) }
         }
     }
-    guard !names.isEmpty else { throw LaunchError(usage) }
+    guard !names.isEmpty, names.count <= 128 else { throw LaunchError(usage) }
     game = game.standardizedFileURL.resolvingSymlinksInPath()
     if let steam {
         guard let exe = steam.first, URL(fileURLWithPath: exe).resolvingSymlinksInPath().path == game.path else {
@@ -133,12 +249,61 @@ func launch() throws {
     guard fm.isExecutableFile(atPath: game.path), fm.isReadableFile(atPath: loader.path), !loader.path.contains(":") else {
         throw LaunchError("Missing executable or invalid loader path: \(game.path), \(loader.path)")
     }
-    let mods = try names.compactMap { try plugin(root: root, id: $0, windows: windows) }
+    let configs = root.appendingPathComponent("mod_configs")
+    guard configs.resolvingSymlinksInPath().path == configs.path else { throw LaunchError("Unexpected mod_configs symlink") }
+    if let host = macloader {
+        // The native host scans its own mods folder. Keep it separate from the
+        // launcher's explicit allowlist so no other code mods are auto-started.
+        #if DTM_TEST_HOST
+        // The separate fixture launcher can only select its own mock library.
+        guard host.path == loader.deletingLastPathComponent().appendingPathComponent("host.dylib").path else {
+            throw LaunchError("Test launcher only accepts its local fixture")
+        }
+        #else
+        let digest = SHA256.hash(data: try Data(contentsOf: host, options: .mappedIfSafe))
+        #if DTM_SOURCE_HOST
+        // Compiled alongside the locally built library, never read from a sidecar at launch.
+        let expected = SourceHost.sha256
+        #else
+        let expected = "33cf5ce776303909814a59c6a9c4202a6c1be3f36f5c4e99e994daa58a0337ed"
+        #endif
+        guard digest.map({ String(format: "%02x", $0) }).joined() == expected else {
+            throw LaunchError("Host digest mismatch: use the libdtmodloader.dylib paired with this launcher")
+        }
+        guard try nativeUUID(game) == "CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB" else {
+            throw LaunchError("Follow Your Feet bridge requires the verified public 8bc760ee0dcf arm64 executable")
+        }
+        #endif
+        let hostRoot = loader.deletingLastPathComponent().appendingPathComponent("macloader")
+        let hostMods = hostRoot.appendingPathComponent("mods")
+        let folder = hostMods.appendingPathComponent("dtm_bridge")
+        let bridge = folder.appendingPathComponent("dtm_bridge.dylib")
+        guard !host.path.contains(":"), hostRoot.path.utf8.count < 900,
+              hostRoot.path != root.path, bridge.resolvingSymlinksInPath().path == bridge.path,
+              fm.isReadableFile(atPath: bridge.path),
+              try fm.contentsOfDirectory(atPath: hostMods.path) == ["dtm_bridge"],
+              try fm.contentsOfDirectory(atPath: folder.path) == ["dtm_bridge.dylib"] else {
+            throw LaunchError("Expected an isolated build/macloader/mods/dtm_bridge folder; run make macloader-bridge")
+        }
+        guard setenv("ML_ROOT", hostRoot.path, 1) == 0 else { throw LaunchError("Cannot select native host directory") }
+        unsetenv("ML_LOG")
+        adapter = bridge.path
+    }
+    let mods = try resolve(names.compactMap { try plugin(root: root, id: $0, windows: windows) }, game: game)
     guard !mods.isEmpty else { throw LaunchError("No enabled plugins") }
-    let plan = try JSONEncoder().encode(Plan(game: game.path, root: root.path, mods: mods))
+    let plan = try JSONEncoder().encode(Plan(adapter: adapter, game: game.path, root: root.path, mods: mods))
+    guard plan.count <= 128*1024 else { throw LaunchError("Selected manifests exceed the 128 KiB launch plan limit") }
     let inherited = ProcessInfo.processInfo.environment["DYLD_INSERT_LIBRARIES"] ?? ""
     guard inherited.isEmpty || steam != nil else { throw LaunchError("Existing DYLD_INSERT_LIBRARIES") }
-    let libraries = inherited.isEmpty ? loader.path : inherited + ":" + loader.path
+    // Only one bootstrap: the optional macOS host opens DTM as its guest.
+    let bootstrap = (macloader ?? loader).path
+    let libraries = inherited.isEmpty ? bootstrap : inherited + ":" + bootstrap
+    if checkOnly {
+        let uuid = try nativeUUID(game)
+        let mode = macloader != nil ? "macloader" : (adapter != nil ? "adapter" : "standalone")
+        print("Preflight only: arm64 \(uuid), mode=\(mode), manifests=\(mods.map(\.id).joined(separator: ","))")
+        return
+    }
     guard setenv("DYLD_INSERT_LIBRARIES", libraries, 1) == 0,
           setenv("DTM_PLAN", String(decoding: plan, as: UTF8.self), 1) == 0,
           chdir(game.deletingLastPathComponent().path) == 0 else { throw LaunchError(String(cString: strerror(errno))) }

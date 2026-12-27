@@ -1,0 +1,45 @@
+# Build a Dirt Town plugin for Apple Silicon
+
+Use this guide from the SDK ZIP or the repository root. You need an Apple Silicon Mac, Xcode Command Line Tools (`xcode-select --install` if missing), and the [separate native runtime](https://github.com/bu5hm4nn/macos-dirt-town-loader/releases) to play. No Windows DLL translation is involved. Keep `include/` and `upstream/` together. The original MLApi v5 tables are unchanged.
+
+## Build the first mod
+
+From the SDK folder:
+
+```sh
+uname -m                       # arm64
+xcrun --sdk macosx clang++ --version
+bash tools/build-mod.sh machine_info examples/machine_info/machine_info.cpp examples/machine_info/mod.toml build/mods
+```
+
+This produces `build/mods/machine_info/{machine_info.dylib,mod.toml}`. Quit the game before replacing a library. Copy the whole `machine_info` folder into the runtime's `mods` directory, then run `bash steam-options.sh machine_info rak_modsettings` from the runtime folder and paste the printed launch line into Steam. The runtime already includes a copy of this example. In a single-player site press Ctrl+Shift+M to toggle the card. Logs go to `mods/modloader.log`.
+
+## Make it yours
+
+1. Copy `examples/machine_info/` to a new folder. Pick an ASCII ID such as `my_info` (letters, digits, hyphens and underscores; a leading `_` disables the package). Change `id` in the C++ file, `name` in `mod.toml` and the manifest's `needs` filename to `my_info.dll`. Keep the `.dll` declaration for **both** platforms.
+2. Replace the callback body with your own logic. Subscribe only to events named in `events`. Check `MLBind()` and each subscription result, keep `DllMain` short, and never retain site or machine pointers after a callback. Neither draw frames nor ticks guarantee a playable site. Return immediately on site `0` before reading game state.
+3. Run `bash tools/build-mod.sh my_info path/to/my_info.cpp path/to/mod.toml build/mods`. For the Community header, prefix the command with `DTM_SDK=community`. Copy any required assets alongside the result. Ship the **folder**, not a loose library. Keep the original license notices for any bundled material.
+4. Copy the result into the runtime's `mods/` folder. Add `my_info` to the helper's explicit list, regenerate Steam options and restart. Use a disposable site while testing.
+
+The helper compiles one C++17 translation unit. Its equivalent compiler invocation is:
+
+```sh
+xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -O2 -dynamiclib -Iinclude \
+  -include dtm_windows_entry.hpp examples/machine_info/machine_info.cpp -o machine_info.dylib
+```
+
+For larger projects use `-include dtm_windows_entry.hpp` **only** on the translation unit defining `DllMain`, compile other files normally, then link all objects with `-dynamiclib`. The adapter calls `DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr)` once. It supplies basic types, `GetTickCount64` and `DisableThreadLibraryCalls`, not a Windows runtime, detach events, SEH or a usable module handle. Prefer portable C++ and the SDK over Win32 calls. A native-only alternative is `ML_MAC_INIT { ...; return 1; }` from `include/modloader.h` without the forced header.
+
+On Windows run `tools\build-windows-examples.cmd` from an **x64 Visual Studio Developer Command Prompt**. It builds both examples for both reference SDKs under `build\windows-x64\`. No game installation is modified. For a single Windows mod compile its entry source with `/LD /std:c++17 /Iupstream` or `/Iupstream\community`.
+
+## Compatibility checklist
+
+- **Live events:** `ML_TICK` after a host site step, `ML_FRAME` inside Dear ImGui. Up to 32 subscriptions per event during initialization. Always handle failure. Other events require an adapter not included in the runtime.
+- **Documented API:** see `upstream/modloader.h` or `upstream/community/modloader.h` for exact types. Logging, hotkeys, INIs, cards, toasts, mouse release, position and machine queries are available. `Setting` and `KeyName` return the full byte count, even for short buffers. Keyboard polling uses physical US positions on the main thread. Avoid Insert and function keys unavailable on your keyboard.
+- **Configuration:** `[[setting]]` has `name`, `default` (quoted string, number or Boolean) and optional `help`. `mod_configs/<id>.ini` is generated at launch; preserve it on upgrades. Reads refresh after about one second. For settings UI metadata see the [Mod Settings source](https://github.com/DrRak72/dirt-town-mod-settings/tree/e294860bb5d860fcc9ba5b5cbd4d6382cf390ed0).
+- **Manifest:** one native dylib per ID; double-quoted strings, arrays of strings, `#` comments and `[[setting]]` rows. `requires = ["other_id"]` orders explicitly selected dependencies. `needs` checks packaged files. `game` can be a string or list. Omit it for SDK-only Windows mods or use `game = ["any"]` for truly build-independent code. A pinned build requires a matching native executable. Loader version requirements through 4.1.x are accepted, not a feature guarantee.
+- **ImGui:** use the host's exact Dear ImGui **1.92.9 docking** sources and compatible configuration. Call `ml->ImGui(&ui)` only in `ML_FRAME`. `paper::Begin(ui)` in `include/paper.h` sets the allocator, context and font roles. The basic helper does not link ImGui. See [the full build recipe](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/tools/build-source-host.sh) and the [telemetry example](https://github.com/bu5hm4nn/macos-dirt-town-loader/tree/main/examples/telemetry) for the four ImGui objects and export flags. ImGui is not vendored in this SDK ZIP.
+- **Optional:** `include/dtm_fleet.h` offers read-only vehicle and terrain queries with the Mac backend. Check each function pointer. These extensions are absent on the standard Windows loaders.
+- **Unavailable:** `HookCall`, direct Windows addresses, F10, extended Luau, multiplayer authority and autonomous controls. Do not equate `engine=1` with complete runtime parity.
+
+See `examples/route_preview/README.md` for a file-based example. Relative paths start at the game directory, not the plugin folder. The SDK and examples are MIT licensed; see the included notices.
