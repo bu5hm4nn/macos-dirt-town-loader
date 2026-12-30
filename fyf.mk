@@ -31,9 +31,9 @@ $(INFO)/mod.toml: examples/machine_info/mod.toml
 verify-macloader: build/$(FYF_BRIDGE)
 	sh tests/check-host.sh "$(HOST_DYLIB)" "$<"
 
-build/$(FYF_BRIDGE): src/fyf/bridge.cpp $(FYF_HEADERS)
+build/$(FYF_BRIDGE): src/fyf/bridge.cpp src/fyf/render.hpp include/dtm_render.h $(FYF_HEADERS)
 	mkdir -p $(@D)
-	$(CXX) $(FYF_FLAGS) $< -o $@.tmp
+	$(CXX) $(FYF_FLAGS) -DDTM_RENDER_BINDINGS $< -o $@.tmp
 	mv -f $@.tmp $@
 
 build/fyf-game: tests/fyf-game.cpp $(HEADERS)
@@ -56,5 +56,10 @@ $(FYF_TEST)/dtm: src/Launch.swift
 	mkdir -p $(@D)
 	$(SWIFTC) -D DTM_TEST_HOST $< -o $@
 
-fyf-tests: macloader-bridge build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
+build/render-bindings: tests/render-bindings.cpp src/fyf/render.hpp include/dtm_render.h $(FYF_HEADERS)
+	mkdir -p $(@D)
+	$(CXX) $(FLAGS) $< -o $@
+
+fyf-tests: macloader-bridge build/render-bindings build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
+	./build/render-bindings
 	cp build/libdtm.dylib $(FYF_TEST)/

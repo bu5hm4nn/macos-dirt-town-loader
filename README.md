@@ -21,7 +21,8 @@ See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release compar
 | Vehicle and HUD | Live `Controlled`, `MachineName`, `PlayerPos`, keyboard shortcuts, paper cards, toasts, game fonts and ImGui. [Telemetry](examples/telemetry/telemetry.cpp) also uses optional read-only [Fleet queries](docs/fleet.md). |
 | Configuration | `Setting`, `SetSetting`, `KeyName`, `KeyHeld`, `KeyPressed`, per-mod INIs and explicit dependency ordering. [DrRak72’s Mod Settings](upstream/mod-settings/PROVENANCE.md) opened and changed a binding in-game using its original sources and a private compatibility shim. |
 | Timing | Native [DTMBindStatsV1](include/dtm_stats.h) reports frame and tick pacing; optional Telemetry shows both rates. |
-| Provider-only features | The other seven events, shared camera/cab call chains, Luau registration and water operations are tested with synthetic providers only, not the live game. |
+| Camera and cab | Live `ML_CAMERA` and paired `ML_CAB_SCREEN` events on the pinned build. Declare `camera` or `cab_screen` to opt in. Native shared calls tested with pass-through wrappers. |
+| Provider-only features | The five remaining event types, Luau registration and water operations are tested with synthetic providers only. |
 | Not available in the runtime | Windows `HookCall`, arbitrary Win32 calls, F10 spawner, extended Luau, multiplayer authority, data overrides, hot unloading, and vehicle control. |
 
 Native plugins run with your account's permissions. Load only code you trust. This project is unofficial and is not affiliated with the game’s publisher.

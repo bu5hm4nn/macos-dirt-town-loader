@@ -13,6 +13,9 @@
 #include <set>
 #include <string>
 #include <vector>
+#ifdef DTM_RENDER_BINDINGS
+#include "render.hpp"
+#endif
 
 namespace {
 #ifdef DTM_FIXTURE_UUID
@@ -208,6 +211,10 @@ void attach(const DTMEngineSink* services) {
     if (sink || !services || services->version != 1 || !services->tick || !services->frame) return;
     sink = services;
     enabled = true;
+#ifdef DTM_RENDER_BINDINGS
+    render::events = services;
+    render::active = services->size >= sizeof *services && services->sharedHead;
+#endif
     ml_on_site_step(step);
     ml_on_frame(frame);
     ml_log("DTM: registered post-step and ImGui frame callbacks");
@@ -227,6 +234,11 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
         a.freeMouse = freeMouse;
         a.fleet = fleetApi();
         a.start = attach;
+#ifdef DTM_RENDER_BINDINGS
+        const char* request = std::getenv("DTM_RENDER_EVENTS");
+        if (request && *request) render::configure(a,std::strchr(request,'C'),std::strchr(request,'S'));
+        unsetenv("DTM_RENDER_EVENTS");
+#endif
         return a;
     }();
     return &adapter;
@@ -234,6 +246,9 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
 
 extern "C" __attribute__((visibility("default"))) void ml_mod_switched(int on) {
     enabled = on && sink;
+#ifdef DTM_RENDER_BINDINGS
+    render::active = enabled && sink->size >= sizeof *sink && sink->sharedHead;
+#endif
     lastStep = 0;
     std::lock_guard lock(mouseLock);
     mouseUsers.clear();

@@ -1,0 +1,6 @@
+name = "Render callback check"
+version = "0.1.0"
+loader = "4.1.8"
+game = ["8bc760ee0dcf"]
+needs = ["render_check.dylib"]
+events = ["frame", "camera", "cab_screen"]

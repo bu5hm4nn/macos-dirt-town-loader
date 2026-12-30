@@ -298,11 +298,18 @@ func launch() throws {
     // Only one bootstrap: the optional macOS host opens DTM as its guest.
     let bootstrap = (macloader ?? loader).path
     let libraries = inherited.isEmpty ? bootstrap : inherited + ":" + bootstrap
+    let events = Set(mods.flatMap(\.events))
+    let render = (events.contains("camera") ? "C" : "") + (events.contains("cab_screen") ? "S" : "")
     if checkOnly {
         let uuid = try nativeUUID(game)
         let mode = macloader != nil ? "macloader" : (adapter != nil ? "adapter" : "standalone")
         print("Preflight only: arm64 \(uuid), mode=\(mode), manifests=\(mods.map(\.id).joined(separator: ","))")
         return
+    }
+    // Do not inherit activation from the caller. Enable only requested events.
+    unsetenv("DTM_RENDER_EVENTS")
+    if macloader != nil && !render.isEmpty && setenv("DTM_RENDER_EVENTS",render,1) != 0 {
+        throw LaunchError("Could not configure render events")
     }
     guard setenv("DYLD_INSERT_LIBRARIES", libraries, 1) == 0,
           setenv("DTM_PLAN", String(decoding: plan, as: UTF8.self), 1) == 0,
