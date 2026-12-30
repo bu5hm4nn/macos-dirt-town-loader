@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 #include "world.h"
+#include "water.hpp"
+#include "stats.hpp"
 #include <dlfcn.h>
 #include <cmath>
 #include <cstring>
@@ -9,6 +11,31 @@
 namespace {
 const DTMWorldV1* host;
 const MLApi* api;
+dtm::Water& water() { static dtm::Water service; return service; }
+int loaderStats(void* L) {
+    auto& l = *host->luau;
+    auto s = dtm::timing().read(dtm::nowMs());
+    l.createtable(L,0,6);
+    auto field = [&](const char* key,double number) { l.pushnumber(L,number); l.setfield(L,-2,key); };
+    field("fps",s.fps); field("frame_ms",s.frame_ms); field("frame_ms_max",s.frame_ms_max);
+    field("tick_rate",s.tick_rate); field("tick_ms",s.tick_ms); field("tick_ms_max",s.tick_ms_max);
+    return 1;
+}
+int terrainWater(void* L) {
+    auto& l = *host->luau;
+    double x=l.checknumber(L,1), z=l.checknumber(L,2), depth=0;
+    water().selectSite(host->generation(),dtm::nowMs());
+    if (water().depth(x,z,depth)) l.pushnumber(L,depth); else l.pushnil(L);
+    return 1;
+}
+template<bool Add> int editWater(void* L) {
+    auto& l = *host->luau;
+    double x=l.checknumber(L,1), z=l.checknumber(L,2), r=l.checknumber(L,3), amount=l.checknumber(L,4);
+    double now = dtm::nowMs();
+    water().update(host->generation(),now);
+    l.pushnumber(L,water().edit(now,x,z,r,amount,Add));
+    return 1;
+}
 enum class Action { Move = 0, Bring = DTM_BRING, Return = DTM_SEND_BACK, Deliver = DTM_DELIVER };
 struct Request {
     Action action;
@@ -88,6 +115,7 @@ int DTMWorldRequest(int action, uint64_t generation, uint64_t machine, const cha
 
 void DTMWorldFlush(void) {
     if (!host || !NSThread.isMainThread) return;
+    water().update(host->generation(),dtm::nowMs());
     std::deque<Request> batch;
     batch.swap(pending());
     for (const auto& r : batch) {
@@ -162,11 +190,23 @@ bool showMenu() {
 }
 
 void setupWorld(MLApi& table, const DTMWorldV1* w) {
-    if (!w || w->version != 1 || w->size < sizeof *w || !w->generation || !w->slots ||
+    if (!w || w->version != 1 || w->size < offsetof(DTMWorldV1,water) || !w->generation || !w->slots ||
         !w->machine || !w->name || !w->canChange) return;
     host = w;
     api = &table;
     auto lua = w->luau;
+    if (w->size >= sizeof *w) water() = dtm::Water(w->water);
+    if (lua && w->registerFunction && lua->pushnumber) {
+        auto reg = [&](const char* lib,const char* name,int (*fn)(void*)) {
+            if (!w->registerFunction("loader",lib,name,fn)) table.Log("loader","%s.%s registration refused",lib,name);
+        };
+        if (lua->createtable && lua->setfield) reg("loader","stats",loaderStats);
+        if (lua->checknumber && lua->pushnil) {
+            reg("terrain","water",terrainWater);
+            reg("terrain","add_water",editWater<true>);
+            reg("terrain","remove_water",editWater<false>);
+        }
+    }
     if (lua && w->registerFunction && lua->checklstring && lua->checknumber && lua->type && lua->pushboolean) {
         // A provider with just the four move methods is not a full SDK runtime.
         if (lua->gettop && lua->settop && lua->typename_ && lua->pushvalue && lua->pushnil &&

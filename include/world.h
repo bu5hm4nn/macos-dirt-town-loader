@@ -1,5 +1,6 @@
 #pragma once
 #include "modloader.h"
+#include "water.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -22,6 +23,8 @@ typedef struct DTMWorldV1 {
     void (*menuOpen)(int open);
     const MLLuau* luau;
     int (*registerFunction)(const char* mod, const char* lib, const char* name, int (*fn)(void*));
+    // Optional tail; older providers stop before this member.
+    const DTMWaterV1* water;
 } DTMWorldV1;
 const DTMWorldV1* DTMHostWorld(uint32_t version);
 // Optional host frontends use the same validated, deferred actions as F10.

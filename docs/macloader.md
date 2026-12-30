@@ -10,6 +10,14 @@ The supported configuration is built by `make macloader-source` ([instructions](
 - The host's ImGui allocator and context are available only in the frame callback. The font helper resolves the three Roboto and two Courier Prime roles. A missing role falls back to the current font. `FreeMouse` combines per-mod requests; balance every request with a release.
 - The default provider does not implement F10, world mutation or Luau. `include/adapter.h`, `include/world.h` and the synthetic fixtures are **provider development** interfaces, not plugin capabilities. Dispatch support for seven additional events is tested without live game sources. Unknown simulator authority stays unknown. Do not use a dummy provider in Steam.
 
+## 4.1.8 provider extensions
+
+`MLApi` and the Windows SDK headers are unchanged. The optional `DTMEngineAdapter` tail can supply `cameraCall` and `cabCall` with exact provider-defined site/target IDs and an existing event wrapper. Only advertise the matching `extraEvents` bit with the correct native signature and lifetime. Invoke the matching `sink->sharedHead` after registration instead of calling the wrapper directly. During initialization `HookCall` can chain around these two slots only. A plugin calling its saved original reaches the previous hook, then the provider's event wrapper and game callback. No executable memory is patched by this mechanism. The bundled bridge does not supply these slots.
+
+`DTMWorldV1` optionally points to a `DTMWaterV1`. Its `read` includes pending edits, its writer must report success and enforce the game's own limits, and `singlePlayer` must explicitly return 1 to permit writes. The loader caps radius at 12 metres and added depth at 100 metres, keeps at most 64 requests during the first three seconds, discards them on site or authority changes and reserves half of the 131072-entry writer budget. The provider must call `DTMWorldFlush` at a safe point and enforce script execution permissions. The shipped host has neither an extended Luau runtime nor a water grid. Tests use synthetic providers and are not live world tests.
+
+`DTMReadStatsV1` measures the last 60 frame and tick timestamps independently. Rates, average gaps and maximum gaps are zero before the second observation and after a gap longer than one second. A site change resets the tick window. Luau providers with the required stack methods also register `loader.stats()`.
+
 ## Test evidence
 
 On native game `8bc760ee0dcf`, live tests confirmed machine and walker transitions, the position HUD, vehicle telemetry, projected marker tracking, and applying a Machine Info shortcut from Mod Settings. The distance-based speed estimate uses elapsed wall time, not simulation velocity. Separate fixtures exercise the upstream Windows examples and the two SDK header sets. Neither those fixtures nor the Windows build job prove multiplayer or other game-build compatibility.

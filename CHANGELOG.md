@@ -1,9 +1,16 @@
 # Changelog
 
-The base version follows [veilednet’s Windows loader](https://github.com/veilednet/DirtTownModLoader/blob/v4.1.7/CHANGELOG.md). The `-rc.N` suffix counts macOS candidates. Matching version numbers do not imply matching game builds or features. The macOS entries below describe this project; the Windows comparison is reference history, not a list of older Mac releases.
+The base version follows [veilednet’s Windows loader](https://github.com/veilednet/DirtTownModLoader/blob/v4.1.8/CHANGELOG.md). The `-rc.N` suffix counts macOS candidates. Matching version numbers do not imply matching game builds or features. The macOS entries below describe this project; the Windows comparison is reference history, not a list of older Mac releases.
 
 ## Unreleased
 
+## 4.1.8-rc.1 — macOS developer preview
+
+**Requires:** the same public Mac build `8bc760ee0dcf`. Verified that all three upstream SDK headers, Hello source and manifest, and MIT license are identical to the 4.1.8 Git blobs. MLApi stays at v5.
+
+- Added native frame and tick pacing over 60 samples, with pause and site-change resets. Telemetry can show FPS and simulation rate. Extended Luau providers can register the same six fields as `loader.stats()`.
+- Added cooperative camera and cab-screen call chaining. Tests cover two hooks around the camera event, before/after cab events, return propagation and target rejection. The included game host has no corresponding call slots; this does not enable Windows code patches or TrackIR.
+- Added provider-backed water reads and volume edits, with queued depths, loading limits and single-player gating. Tested against a simulated grid. The bundled host has no extended Luau or water writer. No live water edits were performed.
 - Added a manual GitHub Actions workflow and handoff guide for building Apple Silicon plugin ZIPs with checksums from a Windows developer’s repository.
 
 ## 4.1.7-rc.2 — macOS developer preview
@@ -32,6 +39,7 @@ The base version follows [veilednet’s Windows loader](https://github.com/veile
 
 | Windows release | Upstream change relevant to modders | macOS status in this candidate |
 | --- | --- | --- |
+| [4.1.8](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.8) | Camera/cab hook sharing, `loader.stats()` and standing water functions. | Native timing available; shared call chains and Luau/water tested only at the provider boundary. |
 | [4.1.7](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.7) | Added staging5 `d92831bb5c11`; updated mouse capture, deliveries, events, Luau and data handling. SDK v5 unchanged. | Same SDK declarations. No staging5 engine support. |
 | [4.1.6](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.6) | Fixed `world.move` after removing a machine and logged failed moves. | Sparse-slot and failure tests with a synthetic provider only. |
 | [4.1.5](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.5) | Added staging5 `b9b1e6c63227`; fixed on-foot `PlayerPos` without F10 or Luau. | Walker position verified on the public build only. |

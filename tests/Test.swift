@@ -113,7 +113,7 @@ for (old, new) in [("true", "false"), ("hello.dylib", "hello.dll"), ("any", "win
     _ = try run(expected: 2)
 }
 _ = try run(mod: "../hello", expected: 2)
-for version in ["4.0.12", "4.1", "4.1.1", "4.1.4", "4.1.5", "4.1.6", "4.1.7", "4.2", "5.0", "4.x"] {
+for version in ["4.0.12", "4.1", "4.1.1", "4.1.4", "4.1.5", "4.1.6", "4.1.7", "4.1.8", "4.2", "5.0", "4.x"] {
     try original.replacingOccurrences(of: "loader = \"2.0\"", with: "loader = \"\(version)\"").write(to: manifest, atomically: true, encoding: .utf8)
     let accepted = version.hasPrefix("4.0.") || version.hasPrefix("4.1")
     let result = try run(expected: accepted ? 0 : 2)
@@ -152,7 +152,8 @@ let allEvents = "\"tick\", \"frame\", \"draw_item\", \"trailer_item\", \"trailer
 try original.replacingOccurrences(of: "\"tick\", \"frame\"", with: allEvents).write(to: manifest, atomically: true, encoding: .utf8)
 try installFixture("events")
 let allDelivered = try run("adapter-host", extra: adapterArgs)
-check(allDelivered.contains("nine event types delivered"), allDelivered)
+check(allDelivered.contains("nine event types delivered; shared camera and cab chains passed"), allDelivered)
+print("PASS: camera and cab callbacks coexist with chained provider calls; wrong targets rejected")
 print("PASS: nine MLApi event types, mask chaining, fault cutoff and HUD state")
 let upstream = build.deletingLastPathComponent().appendingPathComponent("upstream")
 for (fixture, path) in [("windows", "mod.toml"), ("community", "community/mod.toml")] {

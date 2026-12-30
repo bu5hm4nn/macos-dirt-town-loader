@@ -2,7 +2,7 @@
 
 Build native macOS plugins using the Windows **MLApi v5** SDK. A compatible plugin can share its C++ source and `mod.toml` with Windows. A Windows DLL itself will not run on macOS.
 
-**v4.1.7-rc.2** targets [veilednet 4.1.7](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.7) and [Community Loader 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12). The number identifies the Windows reference, **not full feature parity**. The runtime requires native Steam Dirt Town **0.2.0**, build **`8bc760ee0dcf`** (Steam 27535554). Single-player only. The launcher refuses an unrecognized game UUID.
+**v4.1.8-rc.1** targets [veilednet 4.1.8](https://github.com/veilednet/DirtTownModLoader/releases/tag/v4.1.8) and [Community Loader 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/releases/tag/v4.0.12). The number identifies the Windows reference, **not full feature parity**. The runtime requires native Steam Dirt Town **0.2.0**, build **`8bc760ee0dcf`** (Steam 27535554). Single-player only. The launcher refuses an unrecognized game UUID.
 
 | Goal | Start here |
 | --- | --- |
@@ -20,7 +20,8 @@ See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release compar
 | Tick and frame | Live `ML_TICK` after a host site step and `ML_FRAME` inside Dear ImGui. Menu sites can tick. Frames without a fresh step receive site `0`. |
 | Vehicle and HUD | Live `Controlled`, `MachineName`, `PlayerPos`, keyboard shortcuts, paper cards, toasts, game fonts and ImGui. [Telemetry](examples/telemetry/telemetry.cpp) also uses optional read-only [Fleet queries](docs/fleet.md). |
 | Configuration | `Setting`, `SetSetting`, `KeyName`, `KeyHeld`, `KeyPressed`, per-mod INIs and explicit dependency ordering. [DrRak72’s Mod Settings](upstream/mod-settings/PROVENANCE.md) opened and changed a binding in-game using its original sources and a private compatibility shim. |
-| Other events | Dispatch for the other seven SDK events is tested with a synthetic adapter only. No live event sources for them in this release. |
+| Timing | Native [DTMBindStatsV1](include/dtm_stats.h) reports frame and tick pacing; optional Telemetry shows both rates. |
+| Provider-only features | The other seven events, shared camera/cab call chains, Luau registration and water operations are tested with synthetic providers only, not the live game. |
 | Not available in the runtime | Windows `HookCall`, arbitrary Win32 calls, F10 spawner, extended Luau, multiplayer authority, data overrides, hot unloading, and vehicle control. |
 
 Native plugins run with your account's permissions. Load only code you trust. This project is unofficial and is not affiliated with the game’s publisher.

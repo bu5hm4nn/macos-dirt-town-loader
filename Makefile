@@ -1,6 +1,6 @@
 CXX := xcrun --sdk macosx clang++
 FLAGS := -arch arm64 -std=c++17 -Wall -Wextra -O2 -Iinclude
-HEADERS := include/modloader.h upstream/modloader.h include/bridge.h include/dtm_fleet.h
+HEADERS := include/modloader.h upstream/modloader.h include/bridge.h include/dtm_fleet.h include/water.h include/dtm_stats.h
 SWIFTC := xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 -O
 .PHONY: all test test-hud route-preview
 all: build/dtm build/libdtm.dylib machine-info
@@ -9,7 +9,7 @@ build/dtm: src/Launch.swift
 	mkdir -p $(@D)
 	$(SWIFTC) $< -o $@
 
-build/libdtm.dylib: VERSION src/loader.mm src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(HEADERS)
+build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -DDTM_LOADER_VERSION='"$(shell head -n 1 VERSION)"' -dynamiclib -fobjc-arc -framework AppKit src/loader.mm src/world.mm src/input.mm src/hud.mm src/paper.mm -o $@.tmp
 	mv -f $@.tmp $@
@@ -83,8 +83,13 @@ build/routes: tests/routes.cpp $(ROUTE)/network.hpp
 
 include fyf.mk
 
-test: all fyf-tests route-preview build/routes build/community/route_preview.dylib \
+build/parity418: tests/parity418.cpp src/stats.hpp src/water.hpp $(HEADERS)
+	mkdir -p $(@D)
+	$(CXX) $(FLAGS) $< -o $@
+
+test: all build/parity418 fyf-tests route-preview build/routes build/community/route_preview.dylib \
       build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml build/host build/plain \
       build/world build/test build/test-adapter.dylib build/events/hello.dylib \
       build/windows/hello.dylib build/community/hello.dylib build/limits/hello.dylib
+	./build/parity418
 	./build/test

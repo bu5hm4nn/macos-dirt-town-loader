@@ -1,4 +1,8 @@
 #include "world.h"
+#include "dtm_stats.h"
+#include <map>
+#include <string>
+#include <unistd.h>
 #include "bridge.h"
 #include "../src/build_id.hpp"
 #include <cassert>
@@ -8,6 +12,11 @@ using namespace std::literals;
 namespace {
 struct Args { const char* name; double x, z, yaw; bool result; };
 int (*moveFn)(void*);
+using Fn = int(*)(void*);
+std::map<std::string,Fn>& functions() { static std::map<std::string,Fn> f; return f; }
+std::map<std::string,double> numbers;
+double pushed;
+bool nil;
 uint64_t generation = 1, vehicle = 123;
 bool allowed = true, refuse = false;
 int moves, brought, returned, delivered;
@@ -27,6 +36,10 @@ const DTMWorldV1* DTMHostWorld(uint32_t version) {
         l.checknumber = [](void* p, int i) { auto a = (Args*)p; return i == 2 ? a->x : i == 3 ? a->z : a->yaw; };
         l.type = [](void* p, int) { return std::isnan(((Args*)p)->yaw) ? 0 : 3; };
         l.pushboolean = [](void* p, int result) { ((Args*)p)->result = result; };
+        l.pushnumber = [](void*,double n){ pushed=n; };
+        l.pushnil = [](void*){ nil=true; };
+        l.createtable = [](void*,int array,int fields){ assert(!array && fields==6); numbers.clear(); };
+        l.setfield = [](void*,int index,const char* key){ assert(index==-2); numbers[key]=pushed; };
         return l;
     }();
     static const DTMWorldV1 w = [] {
@@ -49,8 +62,8 @@ const DTMWorldV1* DTMHostWorld(uint32_t version) {
         };
         v.luau = &lua;
         v.registerFunction = [](const char*, const char* lib, const char* fn, int (*callback)(void*)) {
-            assert(!strcmp(lib, "world") && !strcmp(fn, "move"));
-            moveFn = callback;
+            functions()[std::string(lib)+"."+fn] = callback;
+            if (!strcmp(lib,"world") && !strcmp(fn,"move")) moveFn = callback;
             return 1;
         };
         return v;
@@ -85,6 +98,21 @@ int main() {
     assert(!api->PlayerPos(0,pos) && !api->PlayerPos(1,nullptr));
     Args a{"test_vehicle",12,-7,45,false};
     auto request = [&] { assert(moveFn(&a) == 1); return a.result; };
+    auto tick = (DTMSiteCallback)dlsym(RTLD_DEFAULT,"DTMTick");
+    auto frame = (DTMSiteCallback)dlsym(RTLD_DEFAULT,"DTMFrame");
+    auto stats = DTMBindStatsV1();
+    DTMStatsV1 measured{};
+    assert(tick && frame && stats && !stats(nullptr) && stats(&measured) && !measured.fps);
+    tick(1); frame(1); usleep(10000); tick(1); frame(1);
+    assert(stats(&measured) && measured.fps>0 && measured.tick_rate>0);
+    assert(functions().at("loader.stats")(&a)==1 && numbers.size()==6);
+    assert(numbers.at("fps")==measured.fps && numbers.at("tick_rate")==measured.tick_rate);
+    assert(numbers.at("frame_ms")==measured.frame_ms && numbers.at("frame_ms_max")==measured.frame_ms_max);
+    assert(numbers.at("tick_ms")==measured.tick_ms && numbers.at("tick_ms_max")==measured.tick_ms_max);
+    assert(functions().at("terrain.water")(&a)==1 && nil);
+    pushed=42; assert(functions().at("terrain.add_water")(&a)==1 && pushed==0);
+    pushed=42; assert(functions().at("terrain.remove_water")(&a)==1 && pushed==0);
+    puts("PASS: native stats and Luau callback table agree; missing water backend returns nil/zero");
     assert(request() && moves == 0);
     flush(); assert(moves == 1 && lastYaw == 45);
     a.yaw = NAN;

@@ -2,6 +2,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "dtm_fleet.h"
+#include "dtm_stats.h"
 #include "../examples/telemetry/motion.hpp"
 #include <cassert>
 #include <cstdio>
@@ -14,7 +15,11 @@ static MLApi api{};
 static DTMFleetV1 fleet{};
 static void (*tick)(uintptr_t), (*frame)(uintptr_t);
 static int projections;
-static bool toggle;
+static bool toggle, haveStats;
+extern "C" int DTMReadStatsV1(DTMStatsV1* out) {
+    *out = haveStats ? DTMStatsV1{75,13.33,15,60,16.67,18} : DTMStatsV1{};
+    return 1;
+}
 static double positionX = 12;
 extern "C" const MLApi* ModLoaderApi(int version) { return version == 5 ? &api : nullptr; }
 extern "C" const DTMFleetV1* DTMGetFleetApi(uint32_t version) { return version == 1 ? &fleet : nullptr; }
@@ -96,6 +101,9 @@ int main(int argc, char** argv) {
     fleet.Project = nullptr;
     int panel = render(1);
     assert(panel > 0 && panel < withMarker && projections == 2);
+    haveStats = true;
+    render(1);
+    assert(render(1) > panel);
     assert(render(0) == 0);
     fleet.Controlled = nullptr; fleet.Surface = nullptr;
     render(1);

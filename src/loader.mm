@@ -4,6 +4,7 @@
 #include "input.hpp"
 #include "build_id.hpp"
 #include "settings.hpp"
+#include "stats.hpp"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <cmath>
@@ -37,6 +38,7 @@ struct State {
     DTMPlayerPosFn playerPos = nullptr;
     const DTMFleetV1* fleet = nullptr;
     dtm::Events events;
+    DTMSharedCall camera{}, cab{};
     MLApi api{};
 };
 State& state() { static State s; return s; }
@@ -176,9 +178,16 @@ void setupApi() {
         return 1;
     };
     a.MachineName = [](uintptr_t, char* out, int n) { if (out && n>0) *out=0; return 0; };
-    a.HookCall = [](const char* id, uint32_t, uint32_t, void*, void** orig) {
-        if (orig) *orig = nullptr;
-        logLine(id, "HookCall unavailable on arm64");
+    a.HookCall = [](const char* id, uint32_t site, uint32_t expected, void* fn, void** orig) {
+        auto& s = state();
+        if (!id || s.initializing.empty() || s.initializing != id || !fn || !orig || !site || !expected) return 0;
+        for (auto call : {&s.camera,&s.cab}) {
+            if (call->site != site || call->expected != expected || !call->eventWrapper || call->eventWrapper == fn) continue;
+            *orig = call->eventWrapper;
+            call->eventWrapper = fn;
+            return 1;
+        }
+        logLine(id, "HookCall refused: no matching shared provider call");
         return 0;
     };
     a.LuauFunction = [](const char*, const char*, const char*, int(*)(void*)) { return 0; };
@@ -224,9 +233,19 @@ bool connectEngine(NSString* path) {
     setupWorld(a, adapter->world);
     if (adapter->size >= offsetof(DTMEngineAdapter, extraEvents) + sizeof adapter->extraEvents)
         s.events.extra = adapter->extraEvents;
+    if (adapter->size >= sizeof *adapter) {
+        if (s.events.extra & (1u << ML_CAMERA)) s.camera = adapter->cameraCall;
+        if (s.events.extra & (1u << ML_CAB_SCREEN)) s.cab = adapter->cabCall;
+        if (s.camera.site && s.camera.site == s.cab.site) {
+            logLine("adapter", "rejected: ambiguous shared call IDs");
+            return false;
+        }
+    }
     s.sink = {1, sizeof(DTMEngineSink), a.game_id, s.uuid.c_str(), DTMTick, DTMFrame, DTMWorldFlush,
               emit<ML_DRAW_ITEM>, emit<ML_TRAILER_ITEM>, trailerMask, emit<ML_PHYSICS_STEP>,
-              emit<ML_MACHINE_PANEL>, emit<ML_CAB_SCREEN>, emit<ML_CAMERA>};
+              emit<ML_MACHINE_PANEL>, emit<ML_CAB_SCREEN>, emit<ML_CAMERA>,
+              [](int ev) -> void* { return ev == ML_CAMERA ? state().camera.eventWrapper :
+                                           ev == ML_CAB_SCREEN ? state().cab.eventWrapper : nullptr; }};
     s.start = adapter->start;
     a.engine = s.bridge.tick && s.bridge.frame && s.playerPos && adapter->controlled && adapter->machineName;
     logLine("adapter", "connected for %s", s.uuid.c_str());
@@ -263,12 +282,13 @@ void load(NSDictionary* spec, const fs::path& root) {
     if (!h) { logLine(id.c_str(), "%s", dlerror()); return; }
     auto init = reinterpret_cast<int(*)()>(dlsym(h, "MLModInit"));
     if (!init) { logLine(id.c_str(), "missing MLModInit"); return; }
+    const auto camera = s.camera, cab = s.cab;
     s.initializing = id;
     bool ok = false;
     try { ok = init() != 0; } catch (...) { logLine(id.c_str(), "exception in MLModInit"); }
     s.initializing.clear();
     m.loaded = ok;
-    if (!ok) s.events.rollback(m.subscriber);
+    if (!ok) { s.events.rollback(m.subscriber); s.camera = camera; s.cab = cab; }
     logLine(id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
     // Keep images resident; unloading arbitrary native code is not safe.
 }
@@ -305,10 +325,19 @@ extern "C" const MLApi* ModLoaderApi(int version) {
 const DTMFleetV1* DTMGetFleetApi(uint32_t version) {
     return version == DTM_FLEET_VERSION ? state().fleet : nullptr;
 }
-void DTMTick(uintptr_t site) { emit<ML_TICK>(site); }
+extern "C" int DTMReadStatsV1(DTMStatsV1* out) {
+    if (!out) return 0;
+    *out = dtm::timing().read(dtm::nowMs());
+    return 1;
+}
+void DTMTick(uintptr_t site) {
+    dtm::timing().tick(site,dtm::nowMs());
+    emit<ML_TICK>(site);
+}
 void DTMFrame(uintptr_t site) {
     if (inFrame) return;
     inFrame = true;
+    dtm::timing().frame(dtm::nowMs());
     emit<ML_FRAME>(site);
     inFrame = false;
 }

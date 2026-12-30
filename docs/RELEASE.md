@@ -1,10 +1,10 @@
-# Dirt Town macOS runtime · v4.1.7-rc.2
+# Dirt Town macOS runtime · v4.1.8-rc.1
 
 For Apple Silicon and native macOS Steam Dirt Town 0.2.0 (`8bc760ee0dcf`, Steam 27535554). Single-player developer preview. No compiler, Python, CrossOver, Windows DLLs or separate host installation required. The Windows loader version is the SDK target, not a feature-parity claim.
 
 ## Install
 
-1. Close Dirt Town and back up your saves. Download the **arm64 ZIP**, not the SDK or GitHub’s source archive. To verify it, download the matching `.sha256` beside it and run `shasum -a 256 -c DirtTown-macOS-4.1.7-rc.2-arm64.zip.sha256` from that folder.
+1. Close Dirt Town and back up your saves. Download the **arm64 ZIP**, not the SDK or GitHub’s source archive. To verify it, download the matching `.sha256` beside it and run `shasum -a 256 -c DirtTown-macOS-4.1.8-rc.1-arm64.zip.sha256` from that folder.
 2. Extract the ZIP to a permanent, writable folder. Keep its contents together. If upgrading, copy your old `mod_configs/` files before launching. The binaries are locally signed, not notarized. If macOS blocks them, use the [source build](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/SETUP.md) instead of disabling security protections.
 3. Open Terminal. Type `cd `, drag the extracted **folder** into Terminal and press Return. Run:
 
@@ -20,7 +20,7 @@ For Apple Silicon and native macOS Steam Dirt Town 0.2.0 (`8bc760ee0dcf`, Steam 
 | --- | --- | --- |
 | `machine_info` | Ctrl+Shift+M | Toggle the model and position card. A saved binding overrides this default. |
 | `rak_modsettings` | Ctrl+Shift+O (letter O) | Open or close Mod Settings. Select Machine Info, edit a shortcut and click Apply changes. |
-| `telemetry` | Ctrl+Shift+T | Optional vehicle panel with estimated speed, heading, terrain height and a projected marker. |
+| `telemetry` | Ctrl+Shift+T | Optional panel with FPS, simulation rate, estimated speed, heading, terrain height and a projected marker. |
 
 ## Change the mod list
 
@@ -38,4 +38,4 @@ Only selected IDs load. Include dependencies explicitly. Do not place plugins in
 - **No panel:** check `macloader/macloader.log` for bridge registration and `mods/modloader.log` for `engine=1 tick=1 frame=1`, `machine_info: initialized` and `rak_modsettings: Ready`. Check your saved shortcuts. If a third-party plugin fails, regenerate the line without it.
 - **Undo:** quit the game, restore your previous Steam launch options, then start normally. Do this before moving or deleting the runtime. No game executable replacement is needed.
 
-See `CHANGELOG.md` for the Windows comparison. RC2 fixes the settings panel closing on a render frame between simulation steps. The Apply action and on-disk binding were verified in gameplay. Pause-menu and Escape behavior may differ from Windows. This runtime does not provide vehicle control, F10, extended Luau, multiplayer support or Windows binary compatibility. See the [project](https://github.com/bu5hm4nn/macos-dirt-town-loader) for the full capability table. Revision and licenses are included with the archive.
+See `CHANGELOG.md` for the Windows comparison. This candidate adds native timing measurements. The shared camera and cab calls and Luau water functions require a separate provider and are not active in the packaged host. The Apply action and on-disk binding were verified in gameplay. Pause-menu and Escape behavior may differ from Windows. This runtime does not provide vehicle control, F10, extended Luau, multiplayer support or Windows binary compatibility. See the [project](https://github.com/bu5hm4nn/macos-dirt-town-loader) for the full capability table. Revision and licenses are included with the archive.

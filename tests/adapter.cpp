@@ -3,6 +3,13 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+static const DTMEngineSink* active;
+static int cameraOriginal(uintptr_t cam) { active->camera(cam); return 17; }
+static int cabOriginal(uint8_t* item) {
+    active->cabScreen(item,nullptr,nullptr,0);
+    active->cabScreen(item,nullptr,nullptr,1);
+    return 23;
+}
 const DTMEngineAdapter* DTMAdapterQuery(uint32_t version) {
     static const DTMEngineAdapter a = [] {
         DTMEngineAdapter v{};
@@ -20,7 +27,10 @@ const DTMEngineAdapter* DTMAdapterQuery(uint32_t version) {
         v.session = [](int* player) { if (player) *player = 0; return 0; };
         v.simulator = [](uintptr_t site, uintptr_t id) { return site == 42 && id == 71 ? 0 : -1; };
         for (int i = ML_DRAW_ITEM; i < ML_EVENT_COUNT; ++i) v.extraEvents |= 1u << i;
+        v.cameraCall = {100,101,(void*)cameraOriginal};
+        v.cabCall = {200,201,(void*)cabOriginal};
         v.start = [](const DTMEngineSink* sink) {
+            active = sink;
             assert(sink->version == 1 && sink->size == sizeof *sink && !strcmp(sink->executableUUID,TEST_UUID));
             sink->tick(42);
             sink->flushWorld();
@@ -33,9 +43,11 @@ const DTMEngineAdapter* DTMAdapterQuery(uint32_t version) {
             else assert(mask == 7);
             sink->physicsStep(44);
             sink->machinePanel(45);
-            sink->cabScreen(&item,nullptr,nullptr,0);
-            sink->cabScreen(&item,nullptr,nullptr,1);
-            sink->camera(46);
+            assert(!sink->sharedHead(ML_TICK));
+            auto cab = reinterpret_cast<decltype(&cabOriginal)>(sink->sharedHead(ML_CAB_SCREEN));
+            auto cam = reinterpret_cast<decltype(&cameraOriginal)>(sink->sharedHead(ML_CAMERA));
+            assert(cab(&item) == (item ? 24 : 23));
+            assert(cam(46) == (item ? 36 : 17));
         };
         return v;
     }();

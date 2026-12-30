@@ -3,12 +3,14 @@
 #include "imgui.h"
 #include "motion.hpp"
 #include "dtm_fleet.h"
+#include "dtm_stats.h"
 #include <cstdio>
 
 namespace {
 constexpr char id[] = "telemetry";
 const MLApi* api;
 const DTMFleetV1* fleet;
+DTMReadStatsFn stats;
 telemetry::Motion motion;
 bool visible = true;
 struct Reading {
@@ -71,6 +73,11 @@ void frame(uintptr_t site) {
         if (motion.known) ImGui::Text("Speed     ~%.1f m/s",motion.speed);
         if (data.facing) ImGui::Text("Heading    %.1f deg",data.yaw);
         if (data.ground) ImGui::Text("Ground     %.2f m",data.height);
+        DTMStatsV1 timing{};
+        if (stats && stats(&timing)) {
+            if (timing.fps > 0) ImGui::Text("Frames     %.1f fps",timing.fps);
+            if (timing.tick_rate > 0) ImGui::Text("Simulation %.1f Hz",timing.tick_rate);
+        }
         ImGui::PopFont();
     }
     ImGui::End();
@@ -94,6 +101,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     api = MLBind();
     if (!api) return TRUE;
     fleet = DTMFleetBind();
+    stats = DTMBindStatsV1();
     if (!api->Subscribe(id,ML_FRAME,(void*)frame) || !api->Subscribe(id,ML_TICK,(void*)tick))
         api->Log(id,"Telemetry requires both tick and frame callbacks");
     return TRUE;
