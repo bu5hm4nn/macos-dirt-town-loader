@@ -35,14 +35,21 @@ extern "C" const MLApi* ModLoaderApi(int) {
     table.Toast=[](const char*){};
     return &table;
 }
+static station::Source stationFixture();
+static unsigned orders=0;
 #ifdef DTM_TEST_PANEL
 float ml_disp_h=900;
 static int key;
 static unsigned freed,submissions;
 static uint64_t queued;
+static bool queuedOrder;
 void ml_free_mouse() { ++freed; }
 extern "C" int DTMMenuInputV1(int) { int value=key; key=0; return value; }
 int DTMWorldRequest(int action,uint64_t generation,uint64_t id,const char* name) {
+    if (action==DTM_DELIVER) {
+        assert(!id && generation==placement::current.generation && !strcmp(name,"dozer"));
+        assert(placement::provider()->canChange(0)); queuedOrder=true; return 1;
+    }
     assert(action==DTM_BRING && generation==placement::current.generation && id==3 && !strcmp(name,"dozer"));
     ++submissions; queued=id; return 1;
 }
@@ -56,7 +63,10 @@ static void panelTest() {
     hook.Callback=[](ImGuiContext*,ImGuiContextHook*){ drawPanel(); };
     ImGui::AddContextHook(ctx,&hook);
     auto frame=[](int code){key=code; ImGui::NewFrame(); ImGui::Render(); return ImGui::GetDrawData()->TotalVtxCount;};
-    auto step=[] {flush(ml_site_now,[]{menuStep([]{ if (queued) {bring(queued); queued=0;} });});};
+    auto step=[] {flush(ml_site_now,[]{menuStep([]{
+        if (queued) {bring(queued); queued=0;}
+        if (queuedOrder) {queuedOrder=false; assert(provider()->deliver("dozer"));}
+    });});};
     frame(109); step(); assert(frame(0)>0 && panel.rows.size()==1 && panel.open && freed==2);
     panel.rows.push_back({2,"hauler"});
     frame(125); assert(panel.selected==1); frame(126); assert(panel.selected==0);
@@ -88,16 +98,67 @@ static void panelTest() {
     assert(panel.selected==1 && panel.requested && submissions==2);
     step(); step(); assert(submissions==3 && placements==3 && !panel.open && panel.status.empty());
     frame(53);
+    station::source=stationFixture(); station::source.order=nullptr;
+    frame(109); step(); frame(124); step(); frame(0);
+    assert(panel.shopping && panel.shop.rows.size()==2 && !panel.shop.reviewing());
+    frame(36); step(); frame(0);
+    assert(panel.shop.reviewing() && panel.shop.quote.price==1234);
+    frame(36); frame(16); step(); assert(submissions==3 && panel.shop.reviewing());
+    frame(53); assert(panel.open && !panel.shop.reviewing());
+    frame(123); step(); assert(!panel.shopping && panel.rows.size()==1);
+    station::source=stationFixture();
+    unsigned before=orders;
+    frame(124); step(); frame(36); step(); frame(36); frame(16); step();
+    assert(panel.shop.reviewing() && orders==before);
+    panel.shop.reviewed-=1; frame(16); step(); step();
+    assert(!panel.open && orders==before+1 && !queuedOrder);
     ImGui::DestroyContext(ctx);
+    puts("PASS: station tab keyboard review, preview does not order, back and placement navigation");
     puts("PASS: in-game ImGui draw, single-click placement, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
 }
 #endif
+static station::Entry entries[]={{"dozer","Dozer",0,0x100},{"jk_k8","Demo mod",0,0x100},{"walker","Walker",0,0x100},{"hidden","Hidden",0,0x200}};
+static double fee=1234;
+static bool refused=false;
+static station::Source stationFixture() {
+    return {[]{return station::List{entries,4};},[](uintptr_t){return 9;},
+        [](uintptr_t,const std::string&){return fee;},
+        [](uintptr_t,const std::string&)->const char* {return refused ? "capacity" : nullptr;},
+        [](uintptr_t site,const std::string& name,std::string*,bool flag){
+            assert((site==1 || site==ml_site_now) && name=="dozer" && !flag); ++orders; return 0;
+        }};
+}
+static void stationTest() {
+    auto s=stationFixture();
+    assert(station::catalog(s).size()==2);
+    assert(!station::quote(s,1,"hidden").reason.empty());
+    auto q=station::quote(s,1,"dozer");
+    assert(q.price==1234 && q.vehicles==9 && q.reason.empty() && !orders);
+    std::string reason;
+    station::Permit ticket{q,3};
+    assert(ticket.deliver(s,1,4,"dozer",reason)==-1 && !orders);
+    ticket={q,3}; fee=1235;
+    assert(ticket.deliver(s,1,3,"dozer",reason)==-1 && !orders);
+    fee=1234; ticket={q,3}; refused=true;
+    assert(ticket.deliver(s,1,3,"dozer",reason)==-1 && reason=="capacity" && !orders);
+    refused=false; ticket={q,3}; entries[0].title="Replaced";
+    assert(ticket.deliver(s,1,3,"dozer",reason)==-1 && !orders);
+    entries[0].title="Dozer"; ticket={q,3};
+    assert(ticket.deliver(s,1,3,"dozer",reason)==0 && orders==1);
+    assert(ticket.deliver(s,1,3,"dozer",reason)==-1 && orders==1);
+    puts("PASS: station preview, changed fees, same-size replacement, capacity refusal, stale and single-use orders");
+}
 int main() {
+    stationTest();
+#ifdef DTM_TEST_PANEL
+    station::source=stationFixture();
+#endif
     uint32_t size=512; float cell=.25;
     std::memcpy(storage+0x3708+0x8c,&size,4); std::memcpy(storage+0x3708+0x90,&size,4);
     std::memcpy(storage+0x3708+0x9c,&cell,4);
     auto w=placement::provider();
-    assert(!w->generation() && !w->bring(3) && !w->sendBack && !w->deliver && !w->move);
+    assert(!w->generation() && !w->bring(3) && !w->sendBack && !w->move && !w->removeMachine);
+    assert(!w->deliver || !w->deliver("dozer"));
     std::ofstream(path)<<"site 'start' loaded in 1 ms\n";
     placement::flush(ml_site_now,[]{ assert(!placement::provider()->slots()); });
     std::ofstream(path)<<"focus world build begins\nsite 'Flower Hill' loaded in 1 ms\nfocus world build ends\n";
@@ -130,7 +191,8 @@ int main() {
     placement::Target target{};
     assert(!search.find(target,level) && target.side==0 && target.ahead==4);
     search.obstacles={{52,54,.5}};
-    assert(!search.find(target,level) && target.side<0 && target.ahead==4);
+    assert(!search.find(target,level) && target.ahead==4);
+    assert(std::signbit(target.side) && target.side!=0);
     search.obstacles.clear();
     auto rough=[](double,double z){return z<52.2 ? 2. : 0.;};
     assert(!search.find(target,rough) && target.ahead>4 && target.side==0);

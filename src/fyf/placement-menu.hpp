@@ -1,6 +1,7 @@
 #pragma once
 #include "placement.hpp"
 #include "placement-sheet.hpp"
+#include "station-panel.hpp"
 #include <algorithm>
 #include <chrono>
 #include <vector>
@@ -16,7 +17,10 @@ struct Panel {
     double seen=0, clicked=0, nextDistance=0;
     std::vector<Row> rows;
     std::string status;
+    bool shopping=false;
+    StationPage shop;
     void input(int key,double now) {
+        if (open && shopping && shop.reviewing() && key==53) {shop.input(key,now);return;}
         if (key==109 || (open && key==53)) {
             bool show=!open;
             *this=Panel{};
@@ -24,7 +28,13 @@ struct Panel {
             ml_log("DTM: in-game machine menu %s",open?"open":"closed");
             return;
         }
-        if (!open || requested || rows.empty()) return;
+        if (!open || requested) return;
+        if (station::source.catalog && (key==123 || key==124) && shopping!=(key==124)) {
+            shopping=key==124; shop={}; rows.clear(); status.clear(); selected=0; scroll=true;
+            refresh=!shopping; nextDistance=0; return;
+        }
+        if (shopping) { shop.input(key,now); return; }
+        if (rows.empty()) return;
         if (key==126 || key==125) {
             selected=(selected+(key==126 ? rows.size()-1 : 1))%rows.size();
             scroll=true;
@@ -46,8 +56,15 @@ inline void menuStep(void (*flushWorld)()) {
     if (time-panel.seen>.5) { panel.input(53,time); flushWorld(); return; }
     panel.seen=time;
     if (!current.walker()) {
+        if (panel.shopping) panel.input(123,time);
         if (panel.refresh || !panel.rows.empty()) panel.report("Stand on foot in single player, then reopen the menu.");
         panel.refresh=false; panel.rows.clear(); flushWorld(); return;
+    }
+    if (panel.shopping) {
+        bool flushed=false;
+        if (panel.shop.step(time,flushWorld,flushed)) panel.input(109,time);
+        if (!flushed) flushWorld();
+        return;
     }
     if (panel.refresh) {
         panel.refresh=false;
@@ -102,7 +119,8 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
     if (!poll || !ImGui::GetCurrentContext()) return;
     double time=now();
     bool wasOpen=panel.open;
-    panel.input(poll(wasOpen),time);
+    const bool confirm=panel.shopping && panel.shop.canConfirm(time);
+    panel.input(poll(confirm ? 2 : int(wasOpen)),time);
     if (!panel.open) { if (wasOpen) poll(0); return; }
     if (time-panel.seen>.5) {panel.input(53,time); poll(0); return;}
     ml_free_mouse();
@@ -121,7 +139,19 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
         ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoNav;
     if (ImGui::Begin("##dtm_machine_sheet",nullptr,flags)) {
         paper::Sheet();
-        bool close=paper::Title("BRING TO ME");
+        bool close=paper::Title(station::source.catalog ? "MACHINES" : "BRING TO ME");
+        if (station::source.catalog) {
+            float w=(ImGui::GetContentRegionAvail().x-10*scale)*.5f;
+            if (paper::Button("Bring to me",{w,0},!panel.shopping)) panel.input(123,time);
+            ImGui::SameLine();
+            if (paper::Button("Station",{w,0},panel.shopping)) panel.input(124,time);
+        }
+        if (panel.shopping) {
+            panel.shop.draw(scale,time);
+            paper::Rule();
+            paper::Font font(paper::fMono,14);
+            ImGui::TextUnformatted("LEFT / RIGHT  Change tab     F10  Close");
+        } else {
         {
             paper::Font font(paper::fLabel,16);
             ImGui::TextUnformatted("Click to bring a machine close. Keep the area clear.");
@@ -159,7 +189,8 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
             ImGui::SameLine(370*scale);
         }
         if (paper::Button("Esc  Close",{115*scale,0},false)) close=true;
-        if (close) panel.input(53,time);
+        }
+        if (close) panel.input(109,time);
     }
     ImGui::End();
     ImGui::PopStyleColor(); ImGui::PopStyleVar(2);

@@ -19,7 +19,8 @@ double pushed;
 bool nil;
 uint64_t generation = 1, vehicle = 123;
 bool allowed = true, refuse = false;
-int moves, brought, returned, delivered;
+int moves, brought, returned, delivered, removed;
+int permission=1;
 double lastYaw;
 }
 int DTMHostPlayerPos(uintptr_t site, double* xyz) {
@@ -49,9 +50,10 @@ const DTMWorldV1* DTMHostWorld(uint32_t version) {
         v.slots = [] { return 3u; };
         v.machine = [](uint32_t slot) { return slot == 2 ? vehicle : uint64_t(0); };
         v.name = [](uint64_t id) { assert(id && id == vehicle); return "test_vehicle"; };
-        v.canChange = [](uint64_t id) { return int(allowed && (!id || id == vehicle)); };
+        v.canChange = [](uint64_t id) { return allowed && (!id || id == vehicle) ? permission : 0; };
         v.bring = [](uint64_t id) { assert(id == vehicle); ++brought; return 1; };
         v.sendBack = [](uint64_t id) { assert(id == vehicle); ++returned; return 1; };
+        v.removeMachine = [](uint64_t id) { assert(id==vehicle); ++removed; return 1; };
         v.catalogSize = [] { return 1u; };
         v.catalogName = [](uint32_t slot) { assert(!slot); return "test_vehicle"; };
         v.deliver = [](const char* model) { assert(!strcmp(model, "test_vehicle")); ++delivered; return 1; };
@@ -91,6 +93,14 @@ int main() {
     assert(!brought && !returned && !delivered);
     flush();
     assert(brought == 1 && returned == 1 && delivered == 1);
+    assert(!submit(DTM_REMOVE,generation,0,"test_vehicle") && !submit(DTM_REMOVE,generation,vehicle,"other"));
+    assert(submit(DTM_REMOVE,generation,vehicle,"test_vehicle"));
+    permission=-1; flush(); assert(!removed && !submit(DTM_DELIVER,generation,0,"test_vehicle"));
+    permission=1; assert(submit(DTM_REMOVE,generation,vehicle,"test_vehicle"));
+    ++generation; flush(); assert(!removed);
+    assert(submit(DTM_REMOVE,generation,vehicle,"test_vehicle"));
+    assert(!removed); flush(); assert(removed==1 && returned==1);
+    puts("PASS: deferred provider removal, authority recheck, stale-generation refusal and no implicit send-back");
     double pos[3]{};
     assert(api->PlayerPos(1,pos) && pos[1] == 2); // walker
     assert(api->PlayerPos(2,pos) && pos[1] == 5); // seated

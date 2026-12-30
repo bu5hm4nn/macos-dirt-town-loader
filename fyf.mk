@@ -60,7 +60,7 @@ build/render-bindings: tests/render-bindings.cpp src/fyf/render.hpp include/dtm_
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) $< -o $@
 
-build/placement-check: tests/placement.cpp src/fyf/placement.hpp src/fyf/placement-search.hpp src/fyf/gameplay.hpp $(FYF_HEADERS)
+build/placement-check: tests/placement.cpp src/fyf/placement.hpp src/fyf/placement-search.hpp src/fyf/station.hpp src/fyf/gameplay.hpp $(FYF_HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -Werror -Wl,-export_dynamic $< -o $@
 

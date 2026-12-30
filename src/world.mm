@@ -14,6 +14,7 @@ const MLApi* api;
 int menuKey=0;
 double menuDeadline=0;
 double captureUntil=0;
+bool orderKey=false;
 dtm::Water& water() { static dtm::Water service; return service; }
 int loaderStats(void* L) {
     auto& l = *host->luau;
@@ -71,7 +72,7 @@ template<bool Add> int editWater(void* L) {
     l.pushnumber(L,water().edit(now,x,z,r,amount,Add));
     return 1;
 }
-enum class Action { Move = 0, Bring = DTM_BRING, Return = DTM_SEND_BACK, Deliver = DTM_DELIVER };
+enum class Action { Move = 0, Bring = DTM_BRING, Return = DTM_SEND_BACK, Deliver = DTM_DELIVER, Remove = DTM_REMOVE };
 struct Request {
     Action action;
     uint64_t generation, machine;
@@ -104,7 +105,7 @@ bool exists(const Request& r) {
 }
 
 bool enqueue(const Request& request) {
-    if (pending().size() >= 8 || !exists(request) || !host->canChange(request.machine)) return false;
+    if (pending().size() >= 8 || !exists(request) || host->canChange(request.machine)!=1) return false;
     pending().push_back(request);
     return true;
 }
@@ -140,6 +141,9 @@ int DTMWorldRequest(int action, uint64_t generation, uint64_t machine, const cha
     switch (action) {
         case DTM_BRING: if (!machine || !host->bring) return 0; break;
         case DTM_SEND_BACK: if (!machine || !host->sendBack) return 0; break;
+        case DTM_REMOVE:
+            if (!machine || host->size<sizeof *host || !host->removeMachine) return 0;
+            break;
         case DTM_DELIVER:
             if (machine || !host->deliver || !host->catalogName || !host->catalogSize) return 0;
             break;
@@ -155,12 +159,13 @@ void DTMWorldFlush(void) {
     batch.swap(pending());
     for (const auto& r : batch) {
         bool ok = false;
-        if (exists(r) && host->canChange(r.machine)) {
+        if (exists(r) && host->canChange(r.machine)==1) {
             switch (r.action) {
                 case Action::Move: ok = host->move(r.machine, r.x, r.z, r.yaw); break;
                 case Action::Bring: ok = host->bring(r.machine); break;
                 case Action::Return: ok = host->sendBack(r.machine); break;
                 case Action::Deliver: ok = host->deliver(r.name.c_str()); break;
+                case Action::Remove: ok = host->size>=sizeof *host && host->removeMachine && host->removeMachine(r.machine)==1; break;
             }
         }
         if (!ok) api->Log("world", "%s failed for %s: stale target, authority or backend refusal",
@@ -174,6 +179,7 @@ extern "C" int DTMMenuInputV1(int capture) {
     if (!NSThread.isMainThread) return 0;
     bool capturing=capture && NSApp.active && NSApp.keyWindow;
     captureUntil=capturing ? dtm::nowMs()+500 : 0;
+    orderKey=capturing && capture==2;
     int key=menuKey;
     menuKey=0;
     if (capture && !capturing) return 53;
@@ -181,7 +187,7 @@ extern "C" int DTMMenuInputV1(int capture) {
 }
 
 auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions) {
-    return host && host->size >= sizeof *host ? host->retireFunctions : nullptr;
+    return host && host->size >= offsetof(DTMWorldV1,removeMachine) ? host->retireFunctions : nullptr;
 }
 
 void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau) {
@@ -227,7 +233,7 @@ void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau) {
                 bool shortcut=(event.keyCode==109 && !flags) ||
                     (event.keyCode==3 && flags==(NSEventModifierFlagControl | NSEventModifierFlagShift));
                 auto key=event.keyCode;
-                bool navigation=dtm::nowMs()<captureUntil && !flags && (key==126 || key==125 || key==36 || key==76 || key==53);
+                bool navigation=dtm::nowMs()<captureUntil && !flags && (key==126 || key==125 || key==36 || key==76 || key==53 || key==123 || key==124 || (orderKey && key==16));
                 if ((shortcut || navigation) && NSApp.active && NSApp.keyWindow) {
                     // Never let an Enter edge overwrite an unrendered selection.
                     if (event.isARepeat && key!=126 && key!=125) return nil;

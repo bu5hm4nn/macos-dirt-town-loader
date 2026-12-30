@@ -19,6 +19,7 @@
 #endif
 #ifdef DTM_PLACEMENT_TEST
 #include "placement-menu.hpp"
+#include "station-native.hpp"
 #endif
 #ifdef DTM_LUAU_PROBE
 #include "luau-probe.hpp"
@@ -56,6 +57,7 @@ struct Scope {
     }
 };
 thread_local Scope current;
+int session(int* player);
 int imgui(MLImGui* out);
 void dispatch(uintptr_t site, bool frame) {
     if (!pthread_main_np() || !enabled || !sink || current.site || current.frame) return;
@@ -82,6 +84,15 @@ void dispatch(uintptr_t site, bool frame) {
     } else if (site) {
         sink->tick(site);
 #ifdef DTM_PLACEMENT_TEST
+        // Read the catalog once for the diagnostic, not prices or orders.
+        static bool catalogSeen=false;
+        if (!catalogSeen && station::source.catalog && !session(nullptr)) {
+            catalogSeen=true;
+            const auto items=station::catalog(station::source);
+            unsigned vehicles=0, trailers=0;
+            for (auto& row:items) { vehicles+=row.kind==0x100; trailers+=row.kind==0x102; }
+            ml_log("DTM station: preview rows=%zu vehicles=%u trailers=%u",items.size(),vehicles,trailers);
+        }
         if (sink->flushWorld) placement::flush(site,[]{ placement::menuStep(sink->flushWorld); });
 #endif
 #ifdef DTM_LUAU_PROBE
@@ -272,6 +283,7 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
 #ifdef DTM_LUAU_PROBE
         a.world = probe::provider();
 #elif defined(DTM_PLACEMENT_TEST)
+        station::source=station::resolve();
         a.world = placement::provider();
 #endif
         a.start = attach;

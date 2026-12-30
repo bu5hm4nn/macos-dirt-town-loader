@@ -6,6 +6,7 @@
 #include "services.hpp"
 #include "session.hpp"
 #include "world.h"
+#include "station.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -129,6 +130,22 @@ inline int bring(uint64_t id) {
     ml_log("DTM: placement submitted for slot %llu, origin %.2f m ahead, %.2f m lateral",(unsigned long long)id,t.ahead,t.side);
     return 1;
 }
+inline thread_local station::Permit permit;
+inline thread_local std::vector<station::Quote> offerings;
+inline thread_local std::string orderStatus;
+inline thread_local int delivered=-1;
+inline bool canOrder() {
+    return station::source.order && current.walker() && current.opened &&
+        permit.generation==current.generation && permit.generation && playing();
+}
+inline int deliver(const char* model) {
+    if (!current.closed || !canOrder()) return 0;
+    current.closed=false;
+    orderStatus.clear();
+    delivered=permit.deliver(station::source,current.site,current.generation,model,orderStatus);
+    ml_log("DTM station: order %s result=%d",model,delivered);
+    return delivered>=0;
+}
 inline const DTMWorldV1* provider() {
     static const DTMWorldV1 table=[] {
         DTMWorldV1 w{};
@@ -141,7 +158,12 @@ inline const DTMWorldV1* provider() {
         };
         w.machine=[](uint32_t slot) { return current.at(uint64_t(slot)+1) ? uint64_t(slot)+1 : 0; };
         w.name=[](uint64_t id){return current.name(id);};
-        w.canChange=[](uint64_t id){return int(current.allowed(id));};
+        w.canChange=[](uint64_t id){return int(id ? current.allowed(id) : canOrder());};
+        if (station::source.catalog) {
+            w.catalogSize=[] {return uint32_t(offerings.size());};
+            w.catalogName=[](uint32_t slot)->const char* {return slot<offerings.size() ? offerings[slot].id.c_str() : nullptr;};
+            if (station::source.order) w.deliver=deliver;
+        }
         w.menuOpen=[](int open){current.opened=true; current.closed=!open; ml_log("DTM: machine menu %s",open?"open":"closed");};
         w.bring=bring;
         return w;
@@ -154,6 +176,7 @@ inline void flush(uintptr_t site,void(*fn)()) {
     current={site,++serial,false,false};
     observe();
     fn();
+    permit={}; offerings.clear();
     current={};
 }
 }
