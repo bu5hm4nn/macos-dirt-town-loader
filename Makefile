@@ -9,7 +9,7 @@ build/dtm: src/Launch.swift
 	mkdir -p $(@D)
 	$(SWIFTC) $< -o $@
 
-build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(HEADERS)
+build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/reload.hpp src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -DDTM_LOADER_VERSION='"$(shell head -n 1 VERSION)"' -dynamiclib -fobjc-arc -framework AppKit src/loader.mm src/world.mm src/input.mm src/hud.mm src/paper.mm -o $@.tmp
 	mv -f $@.tmp $@
@@ -100,7 +100,11 @@ build/parity418: tests/parity418.cpp src/stats.hpp src/water.hpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) $< -o $@
 
-test: all build/parity418 fyf-tests route-preview build/routes build/community/route_preview.dylib \
+.PHONY: test-reload
+test-reload: build/dtm build/libdtm.dylib
+	bash tests/reload.sh
+
+test: all test-reload build/parity418 fyf-tests route-preview build/routes build/community/route_preview.dylib \
       build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml build/host build/plain \
       build/world build/test build/test-adapter.dylib build/events/hello.dylib \
       build/windows/hello.dylib build/community/hello.dylib build/limits/hello.dylib

@@ -25,6 +25,10 @@ typedef struct DTMWorldV1 {
     int (*registerFunction)(const char* mod, const char* lib, const char* name, int (*fn)(void*));
     // Optional tail; older providers stop before this member.
     const DTMWaterV1* water;
+    // Optional reload capability. Remove this owner's functions from future
+    // script environments only. Existing closures keep the old code image.
+    // Leave null unless registration is owner-scoped and retirement is atomic.
+    void (*retireFunctions)(const char* mod);
 } DTMWorldV1;
 const DTMWorldV1* DTMHostWorld(uint32_t version);
 // Optional host frontends use the same validated, deferred actions as F10.

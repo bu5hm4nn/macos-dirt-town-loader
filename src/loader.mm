@@ -4,6 +4,9 @@
 #include "input.hpp"
 #include "build_id.hpp"
 #include "settings.hpp"
+#include "reload.hpp"
+#include <shared_mutex>
+#include <pthread.h>
 #include "stats.hpp"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -18,6 +21,7 @@
 #include <vector>
 
 void setupWorld(MLApi&, const DTMWorldV1*);
+auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions);
 namespace fs = std::filesystem;
 using std::string;
 namespace {
@@ -25,12 +29,21 @@ struct Mod {
     dtm::Settings settings;
     bool loaded = false;
     dtm::Subscriber subscriber;
+    string id;
+    dtm::Watch watch;
+    void* image = nullptr;
+    bool hooked = false, registeredLua = false, blocked = false;
 };
 struct State {
     fs::path log, root;
     std::mutex io;
     std::map<string,Mod> mods;
     string initializing;
+    bool hot = false, replacing = false;
+    double nextPoll = 0;
+    std::shared_mutex dispatch;
+    dtm::HotCopies copies;
+    decltype(MLApi::LuauFunction) registerLua = nullptr;
     DTMBridge bridge{};
     string uuid;
     DTMEngineSink sink{};
@@ -43,6 +56,17 @@ struct State {
 };
 State& state() { static State s; return s; }
 thread_local bool inFrame;
+thread_local unsigned deliveryDepth;
+// Nested engine callbacks share the outer read lock. Never start a swap
+// while a frame, tick, physics callback or trailer-mask chain is in flight.
+struct Delivery {
+    std::shared_lock<std::shared_mutex> guard;
+    Delivery() {
+        if (state().hot && !deliveryDepth) guard=std::shared_lock(state().dispatch);
+        ++deliveryDepth;
+    }
+    ~Delivery() { --deliveryDepth; }
+};
 
 void logLine(const char* mod, const char* fmt, ...) {
     if (!fmt) return;
@@ -89,15 +113,19 @@ int setting(const char* id, const char* key, char* out, int n) {
 }
 int subscribe(const char* id, int event, void* fn) {
     auto& s = state();
-    if (!fn || !id || s.initializing.empty() || s.initializing != id) return 0;
+    if ((s.hot && !pthread_main_np()) || !fn || !id || s.initializing.empty() || s.initializing != id) return 0;
     return s.events.add(s.mods.at(modKey(id)).subscriber, s.bridge, event, fn);
 }
 template<int Event, typename... Args> void emit(Args... args) {
     auto& s = state();
+    if (s.hot && pthread_main_np() && s.replacing) return;
+    Delivery delivery;
     s.events.each(Event, s.api, [&](void* fn) { reinterpret_cast<void(*)(Args...)>(fn)(args...); });
 }
 uint64_t trailerMask(uintptr_t trailer, uint32_t body, uint64_t mask) {
     auto& s = state();
+    if (s.hot && pthread_main_np() && s.replacing) return mask;
+    Delivery delivery;
     s.events.each(ML_TRAILER_MASK, s.api, [&](void* fn) {
         mask = reinterpret_cast<decltype(&trailerMask)>(fn)(trailer, body, mask);
     });
@@ -180,9 +208,11 @@ void setupApi() {
     a.MachineName = [](uintptr_t, char* out, int n) { if (out && n>0) *out=0; return 0; };
     a.HookCall = [](const char* id, uint32_t site, uint32_t expected, void* fn, void** orig) {
         auto& s = state();
-        if (!id || s.initializing.empty() || s.initializing != id || !fn || !orig || !site || !expected) return 0;
+        if ((s.hot && !pthread_main_np()) || !id || s.initializing.empty() || s.initializing != id || !fn || !orig || !site || !expected) return 0;
         for (auto call : {&s.camera,&s.cab}) {
             if (call->site != site || call->expected != expected || !call->eventWrapper || call->eventWrapper == fn) continue;
+            if (s.replacing) { logLine(id,"HookCall needs a restart"); return 0; }
+            s.mods.at(modKey(id)).hooked = true;
             *orig = call->eventWrapper;
             call->eventWrapper = fn;
             return 1;
@@ -251,6 +281,102 @@ bool connectEngine(NSString* path) {
     logLine("adapter", "connected for %s", s.uuid.c_str());
     return true;
 }
+using Init = int(*)();
+void initialize(Mod& m, void* h, Init init) {
+    auto& s = state();
+    const auto camera = s.camera, cab = s.cab;
+    s.initializing = m.id;
+    m.image = h;
+    m.subscriber.failures = 0;
+    bool ok = false;
+    try { ok = init() != 0; } catch (...) { logLine(m.id.c_str(), "exception in MLModInit"); }
+    s.initializing.clear();
+    m.loaded = ok;
+    if (!ok) {
+        s.events.rollback(m.subscriber); s.camera = camera; s.cab = cab;
+        if (m.registeredLua && luauRetirement()) luauRetirement()(m.id.c_str());
+    }
+    logLine(m.id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
+}
+void configureReload() {
+    auto& s=state();
+    dtm::Settings config;
+    config.file=s.root/"mod_configs/mod_loader.ini";
+    if (!config.refresh() || dtm::canonical(config.values["modder mode"])!="true" ||
+        dtm::canonical(config.values["hot reload"])!="true") return;
+    if (!s.copies.open(s.root)) { logLine("loader","hot reload disabled: unsafe or inaccessible cache"); return; }
+    s.hot=true;
+    if (s.api.luau && s.api.LuauFunction) {
+        s.registerLua=s.api.LuauFunction;
+        s.api.LuauFunction=[](const char* mod,const char* lib,const char* name,int(*fn)(void*)) {
+            auto& host=state();
+            if (!pthread_main_np() || !mod || host.initializing.empty() || host.initializing!=mod) return 0;
+            int result=host.registerLua(mod,lib,name,fn);
+            if (result) host.mods.at(modKey(mod)).registeredLua=true;
+            return result;
+        };
+    }
+    logLine("loader","developer hot reload enabled");
+}
+void pollReload() {
+    auto& s=state();
+    if (!s.hot || deliveryDepth || !NSThread.isMainThread || s.replacing) return;
+    double now=dtm::nowMs();
+    if (now<s.nextPoll) return;
+    s.nextPoll=now+500;
+    for (auto& [key,m]:s.mods) {
+        if (!m.loaded || m.blocked || !m.watch.ready(now)) continue;
+        auto notify=[&s,id=m.id](const string& text) { logLine(id.c_str(),"%s",text.c_str()); s.api.Toast(text.c_str()); };
+        if (m.hooked || (m.registeredLua && !luauRetirement())) {
+            m.blocked=true;
+            notify("Restart to load the new "+m.id+" ("+(m.hooked?"HookCall":"live Luau registrations")+")");
+            continue;
+        }
+        std::unique_lock lock(s.dispatch,std::try_to_lock);
+        if (!lock.owns_lock()) continue;
+        auto path=s.copies.copy(m.watch);
+        if (path.empty()) { m.watch.candidate.reset(); continue; }
+        s.replacing=true;
+        struct Reset { ~Reset(){state().replacing=false;} } reset;
+        m.watch.accepted=m.watch.candidate;
+        // Validate the replacement before asking the current plugin to stop.
+        void* h=dlopen(path.c_str(),RTLD_NOW|RTLD_LOCAL|RTLD_FIRST);
+        auto init=h ? reinterpret_cast<Init>(dlsym(h,"MLModInit")) : nullptr;
+        if (!init) {
+            logLine(key.c_str(),"replacement refused: %s",h?"missing MLModInit":dlerror());
+            if (h) dlclose(h);
+            notify("Kept previous "+m.id+"; rebuild failed");
+            continue;
+        }
+        auto cleanup=reinterpret_cast<void(*)()>(dlsym(m.image,"MLUnload"));
+        try { if (cleanup) cleanup(); }
+        catch (...) {
+            m.blocked=true; dlclose(h);
+            notify("MLUnload failed; restart for "+m.id); continue;
+        }
+        s.events.rollback(m.subscriber);
+        s.api.FreeMouse(m.id.c_str(),0);
+        m.loaded=false;
+        if (m.registeredLua) {
+            // Deliberately keep this dlopen reference: existing scripts may
+            // call their original closures for the rest of the session.
+            luauRetirement()(m.id.c_str());
+            m.registeredLua=false;
+            logLine(key.c_str(),"retired Luau functions; kept previous image for existing scripts");
+        } else {
+            auto detach=reinterpret_cast<void(*)()>(dlsym(m.image,"DTMModDetachV1"));
+            try { if (detach) detach(); }
+            catch (...) {
+                m.blocked=true; dlclose(h);
+                notify("DllMain detach failed; restart for "+m.id); continue;
+            }
+            if (dlclose(m.image)) logLine(key.c_str(),"previous image retained: %s",dlerror());
+        }
+        initialize(m,h,init);
+        if (!m.loaded) { m.blocked=true; notify("Initialization failed; restart for "+m.id); }
+        else notify("Reloaded "+m.id+".dylib");
+    }
+}
 void load(NSDictionary* spec, const fs::path& root) {
     auto& s = state();
     string id = [spec[@"id"] UTF8String];
@@ -278,19 +404,19 @@ void load(NSDictionary* spec, const fs::path& root) {
         logLine(id.c_str(), "skipped: cannot safely read or initialize settings");
         return;
     }
-    void* h = dlopen([spec[@"path"] fileSystemRepresentation], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
+    m.id=id;
+    fs::path path([spec[@"path"] fileSystemRepresentation]);
+    if (s.hot) {
+        m.watch.source=path;
+        m.watch.accepted=m.watch.candidate=dtm::revision(path);
+        path=s.copies.copy(m.watch);
+        if (path.empty()) { logLine(id.c_str(),"cannot snapshot plugin for hot reload"); return; }
+    }
+    void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
     if (!h) { logLine(id.c_str(), "%s", dlerror()); return; }
     auto init = reinterpret_cast<int(*)()>(dlsym(h, "MLModInit"));
     if (!init) { logLine(id.c_str(), "missing MLModInit"); return; }
-    const auto camera = s.camera, cab = s.cab;
-    s.initializing = id;
-    bool ok = false;
-    try { ok = init() != 0; } catch (...) { logLine(id.c_str(), "exception in MLModInit"); }
-    s.initializing.clear();
-    m.loaded = ok;
-    if (!ok) { s.events.rollback(m.subscriber); s.camera = camera; s.cab = cab; }
-    logLine(id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
-    // Keep images resident; unloading arbitrary native code is not safe.
+    initialize(m,h,init);
 }
 } // namespace
 extern "C" const char* DTMPluginRootV1() { return state().root.c_str(); }
@@ -337,6 +463,7 @@ void DTMTick(uintptr_t site) {
 void DTMFrame(uintptr_t site) {
     if (inFrame) return;
     inFrame = true;
+    pollReload();
     dtm::timing().frame(dtm::nowMs());
     emit<ML_FRAME>(site);
     inFrame = false;
@@ -370,6 +497,7 @@ __attribute__((constructor)) static void start() {
         if (!connectEngine(plan[@"adapter"])) return;
         logLine("loader", "MLApi %d; engine=%d tick=%d frame=%d fleet=%s", ML_API_VERSION,
                 s.api.engine, s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
+        configureReload();
         for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
         // Refresh the capability log after all mods have had a chance to bind.
         for (const auto& [id,mod] : s.mods) if (!mod.loaded) logLine(id.c_str(), "not active");

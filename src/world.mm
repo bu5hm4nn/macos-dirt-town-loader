@@ -189,13 +189,17 @@ bool showMenu() {
 }
 }
 
+auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions) {
+    return host && host->size >= sizeof *host ? host->retireFunctions : nullptr;
+}
+
 void setupWorld(MLApi& table, const DTMWorldV1* w) {
     if (!w || w->version != 1 || w->size < offsetof(DTMWorldV1,water) || !w->generation || !w->slots ||
         !w->machine || !w->name || !w->canChange) return;
     host = w;
     api = &table;
     auto lua = w->luau;
-    if (w->size >= sizeof *w) water() = dtm::Water(w->water);
+    if (w->size >= offsetof(DTMWorldV1,retireFunctions)) water() = dtm::Water(w->water);
     if (lua && w->registerFunction && lua->pushnumber) {
         auto reg = [&](const char* lib,const char* name,int (*fn)(void*)) {
             if (!w->registerFunction("loader",lib,name,fn)) table.Log("loader","%s.%s registration refused",lib,name);

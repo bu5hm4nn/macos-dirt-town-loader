@@ -30,7 +30,7 @@ Put native plugins in `mods/<id>/<id>.dylib` alongside `mod.toml`. Run the helpe
 bash steam-options.sh machine_info rak_modsettings telemetry
 ```
 
-Only selected IDs load. Include dependencies explicitly. Do not place plugins in `macloader/mods/`; that directory belongs to the bridge. The loader creates editable `mod_configs/<id>.ini` files. Native plugins are not sandboxed.
+Only selected IDs load. Include dependencies explicitly. Do not place plugins in `macloader/mods/`; that directory belongs to the bridge. The loader creates editable `mod_configs/<id>.ini` files. Native plugins are not sandboxed. Developer hot reload is off by default. Keep it off for normal play: when both `modder mode` and `hot reload` are true in `mod_configs/mod_loader.ini`, the runtime automatically loads replacement builds of selected plugins. Restart after changing those flags.
 
 ## Troubleshooting and removal
 

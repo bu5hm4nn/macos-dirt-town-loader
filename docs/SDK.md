@@ -16,6 +16,27 @@ bash tools/build-mod.sh machine_info examples/machine_info/machine_info.cpp exam
 
 This produces `build/mods/machine_info/{machine_info.dylib,mod.toml}`. Quit the game before replacing a library. Copy the whole `machine_info` folder into the runtime's `mods` directory, then run `bash steam-options.sh machine_info rak_modsettings` from the runtime folder and paste the printed launch line into Steam. The runtime already includes a copy of this example. In a single-player site press Ctrl+Shift+M to toggle the card. Logs go to `mods/modloader.log`.
 
+## Developer hot reload
+
+For trusted local builds only. Create or edit `mod_configs/mod_loader.ini` in the **runtime** folder, setting both options, then restart once:
+
+```ini
+modder mode = true
+hot reload = true
+```
+
+Start with the plugin selected as usual. From the SDK directory, rebuild directly into that runtime, for example:
+
+```sh
+bash tools/build-mod.sh machine_info examples/machine_info/machine_info.cpp examples/machine_info/mod.toml "/path/to/runtime/mods"
+```
+
+Check `mods/modloader.log` for `developer hot reload enabled` and `Reloaded machine_info.dylib`. The loader uses private copies under `mods/.cache/hot/`, checks selected libraries at frame boundaries about twice per second, and waits for a stable replacement. Keep data paths independent of the loaded image location. Restart after changing manifests, events, dependencies, the host or loader settings. Turn either option off and restart to disable watching.
+
+The existing Windows `__declspec(dllexport) void MLUnload(void)` is optional. Stop and join workers, unregister non-loader callbacks and release resources there. The loader removes subscriptions and mouse capture; for ordinary replacements built with this SDK it calls `DllMain(nullptr, DLL_PROCESS_DETACH, nullptr)` before releasing the old image. Do not initialize a plugin in a global constructor: the replacement is opened before cleanup to check its entry point. Global variables start fresh; use `SetSetting` or files to preserve state. A missing entry point keeps the old build running. A rejected new initializer or failed cleanup requires a restart.
+
+Successful `HookCall` registrations pin the plugin. Adding a new hook also requires a restart. A cooperative Luau provider must support retiring registrations for future scripts; otherwise the loader requests a restart. Existing scripts keep their old image and functions. This is native plugin reload, not a script watcher or the game's content Reload button. See [Windows behavior](https://github.com/veilednet/DirtTownModLoader/blob/v4.1.8/docs/HOT_RELOAD.md).
+
 ## Make it yours
 
 1. Copy `examples/machine_info/` to a new folder. Pick an ASCII ID such as `my_info` (letters, digits, hyphens and underscores; a leading `_` disables the package). Change `id` in the C++ file, `name` in `mod.toml` and the manifest's `needs` filename to `my_info.dll`. Keep the `.dll` declaration for **both** platforms.
@@ -30,7 +51,7 @@ xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -O2 -dynamiclib -Iinclude \
   -include dtm_windows_entry.hpp examples/machine_info/machine_info.cpp -o machine_info.dylib
 ```
 
-For larger projects use `-include dtm_windows_entry.hpp` **only** on the translation unit defining `DllMain`, compile other files normally, then link all objects with `-dynamiclib`. The adapter calls `DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr)` once. It supplies basic types, `GetTickCount64` and `DisableThreadLibraryCalls`, not a Windows runtime, detach events, SEH or a usable module handle. Prefer portable C++ and the SDK over Win32 calls. A native-only alternative is `ML_MAC_INIT { ...; return 1; }` from `include/modloader.h` without the forced header.
+For larger projects use `-include dtm_windows_entry.hpp` **only** on the translation unit defining `DllMain`, compile other files normally, then link all objects with `-dynamiclib`. The adapter calls `DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr)` once per build. It supplies basic types, `GetTickCount64`, `DisableThreadLibraryCalls` and `__declspec(dllexport)`, not a Windows runtime, SEH or a usable module handle. A replacement can trigger `DLL_PROCESS_DETACH` as described below; do not rely on it at process exit. Prefer portable C++ and the SDK over Win32 calls. A native-only alternative is `ML_MAC_INIT { ...; return 1; }` from `include/modloader.h` without the forced header.
 
 On Windows run `tools\build-windows-examples.cmd` from an **x64 Visual Studio Developer Command Prompt**. It builds both examples for both reference SDKs under `build\windows-x64\`. No game installation is modified. For a single Windows mod compile its entry source with `/LD /std:c++17 /Iupstream` or `/Iupstream\community`.
 

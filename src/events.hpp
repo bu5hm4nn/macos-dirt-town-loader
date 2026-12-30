@@ -1,5 +1,6 @@
 #pragma once
 #include "adapter.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <vector>
@@ -13,8 +14,7 @@ struct Subscriber {
     std::atomic<unsigned> failures{0};
     const char* name = nullptr;
 };
-// Registration is completed before starting the provider. No vector mutations
-// while callbacks are dispatched on the main or physics thread.
+// The loader serializes registration/removal against event delivery in hot mode.
 struct Events {
     struct Entry { Subscriber* owner; void* fn; };
     std::array<std::vector<Entry>, ML_EVENT_COUNT> lists;
@@ -29,7 +29,7 @@ struct Events {
     }
     void rollback(Subscriber& owner) {
         for (auto& list : lists)
-            while (!list.empty() && list.back().owner == &owner) list.pop_back();
+            list.erase(std::remove_if(list.begin(),list.end(),[&](const Entry& e){ return e.owner==&owner; }),list.end());
     }
     template<class Invoke> void each(int ev, const MLApi& api, Invoke invoke) const {
         for (const auto& entry : lists[ev]) {
