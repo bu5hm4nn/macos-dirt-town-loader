@@ -18,6 +18,7 @@ See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release compar
 | Surface | Evidence and limits |
 | --- | --- |
 | Tick and frame | Live `ML_TICK` after a host site step and `ML_FRAME` inside Dear ImGui. Menu sites can tick. Frames without a fresh step receive site `0`. |
+| Offline session | `Session` and `Simulator` verified on foot and in a dozer and hauler on Flower Hill. Frames without a fresh site report unknown authority. No multiplayer owner detection. |
 | Vehicle and HUD | Live `Controlled`, `MachineName`, `PlayerPos`, keyboard shortcuts, paper cards, toasts, game fonts and ImGui. [Telemetry](examples/telemetry/telemetry.cpp) also uses optional read-only [Fleet queries](docs/fleet.md). |
 | Configuration | `Setting`, `SetSetting`, `KeyName`, `KeyHeld`, `KeyPressed`, per-mod INIs and explicit dependency ordering. [DrRak72’s Mod Settings](upstream/mod-settings/PROVENANCE.md) opened and changed a binding in-game using its original sources and a private compatibility shim. |
 | Timing | Native [DTMBindStatsV1](include/dtm_stats.h) reports frame and tick pacing; optional Telemetry shows both rates. |
