@@ -34,8 +34,9 @@ struct Scope {
         auto m=at(id);
         if (!m || ml_is_walker(m)) return nullptr;
         const auto& model=*reinterpret_cast<const std::string*>(m+sizeof(uintptr_t));
-        if (model!="dozer" && model!="large_loader" && model!="hauler" && model!="hauler_2") return nullptr;
-        return model.c_str();
+        // Match the footprint by model, but keep the exact live name for
+        // slot validation and delivery readback, including numbered copies.
+        return profile(model) ? model.c_str() : nullptr;
     }
     uintptr_t walker() const {
         if (!local()) return 0;

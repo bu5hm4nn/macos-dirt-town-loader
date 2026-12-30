@@ -2,21 +2,40 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
+#include <string_view>
 #include <vector>
 
 namespace placement {
-// Conservative metres from the host's pose origin, estimated from the stock
-// CF5E3BC2 body boxes, hinges and working ends. Not dynamic collision bounds.
+// Conservative metres from the host's pose origin, estimated from body
+// boxes, hinges and working ends. Not dynamic collision bounds.
 struct Footprint {
     double rear,front,halfWidth;
     double radius() const { return std::hypot(std::max(rear,front),halfWidth); }
 };
+struct Profile { std::string_view id; const char* title; Footprint bounds; };
+inline const Profile* profile(std::string_view name) {
+    static constexpr Profile profiles[]={
+        {"dozer","Dozer",{2.35,3.8,2.25}},
+        {"large_loader","Large loader",{3.1,7.0,2.4}},
+        {"hauler","Hauler",{7.9,1.9,1.75}},
+        {"hauler_2","Hauler 2",{7.9,1.9,1.75}},
+        // JK K8 v32: 5.5 m blade, chassis rear ~3.04 m, blade reach ~5.23 m.
+        {"jk_k8","JK Equipment K8",{3.6,6.0,3.25}}
+    };
+    constexpr std::string_view prefix="delivered_";
+    bool delivered=name.substr(0,prefix.size())==prefix;
+    if (delivered) name.remove_prefix(prefix.size());
+    for (const auto& p:profiles) if (name==p.id) return &p;
+    if (delivered) {
+        auto split=name.rfind('_');
+        if (split!=name.npos && split+1<name.size() && name.find_first_not_of("0123456789",split+1)==name.npos)
+            for (const auto& p:profiles) if (name.substr(0,split)==p.id) return &p;
+    }
+    return nullptr;
+}
 inline Footprint footprint(const char* model) {
-    if (model && !std::strcmp(model,"dozer")) return {2.35,3.8,2.25};
-    if (model && !std::strcmp(model,"large_loader")) return {3.1,7.0,2.4};
-    if (model && (!std::strcmp(model,"hauler") || !std::strcmp(model,"hauler_2"))) return {7.9,1.9,1.75};
-    return {};
+    auto p=model ? profile(model) : nullptr;
+    return p ? p->bounds : Footprint{};
 }
 struct Target { float x,z,yaw; double ahead,side; };
 struct GroundBounds { double x0,z0,x1,z1; };

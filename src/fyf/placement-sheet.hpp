@@ -1,5 +1,6 @@
 #pragma once
 #include "paper.h"
+#include "placement-search.hpp"
 
 namespace placement::sheet {
 // Use the original SDK's paper texture, metal clip, font metrics and palette.
@@ -14,10 +15,7 @@ inline void fonts(const MLImGui* g,float scale) {
     paper::fMonoBold=static_cast<ImFont*>(g->font_mono_bold);
 }
 inline const char* title(const std::string& model) {
-    if (model=="large_loader") return "Large loader";
-    if (model=="hauler_2") return "Hauler 2";
-    if (model=="hauler") return "Hauler";
-    if (model=="dozer") return "Dozer";
+    if (auto p=profile(model)) return p->title;
     return model.c_str();
 }
 inline bool machine(uint64_t slot,const std::string& model,double distance,bool selected) {
