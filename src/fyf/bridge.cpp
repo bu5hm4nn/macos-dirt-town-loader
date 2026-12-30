@@ -67,6 +67,9 @@ void dispatch(uintptr_t site, bool frame) {
     current.frame = frame;
     if (frame) {
         sink->frame(site);
+#ifdef DTM_WATER_MENU
+        probe::drawWater();
+#endif
         std::lock_guard lock(mouseLock);
         if (!mouseUsers.empty()) ml_free_mouse();
     } else if (site) {

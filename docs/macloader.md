@@ -22,7 +22,20 @@ The supported configuration is built by `make macloader-source` ([instructions](
 
 ## Read-only Luau diagnostic (not packaged)
 
-With the pinned host and Luau checkouts from `SETUP.md`, `make luau-probe` builds `build/luau-test/` separately. It does not launch Steam. This test bridge embeds its own sandboxed Luau 0.751 VM and a fixed diagnostic chunk, not a loader for Workshop scripts. Every 120 site steps with a controlled machine, the chunk calls `loader.stats()`, `terrain.height(x,z)` and `terrain.water(x,z)`. It checks that an off-grid query returns nil and that water edit functions are absent. No water writer or world commands are provided. See `build/luau-test/macloader/macloader.log` for results. The native depth reader is restricted to the verified CF5E3BC2 image and requires the expected entry and diagnostic call signatures. On Flower Hill (`8bc760ee0dcf`) the live probe recorded dry ground, five consecutive positive depths (0.83195–1.35584 m), then dry ground again. Ground height plus depth stayed within 0.001 m of −0.762 m across the five wet samples at logged precision. This checks internal consistency, not absolute accuracy or write support.
+With the pinned host and Luau checkouts from `SETUP.md`, `make luau-probe` builds `build/luau-test/` separately. It does not launch Steam. This test bridge embeds its own sandboxed Luau 0.751 VM and a fixed diagnostic chunk, not a loader for Workshop scripts. Every 120 site steps with a controlled machine, the chunk calls `loader.stats()`, `terrain.height(x,z)` and `terrain.water(x,z)`. It checks that an off-grid query returns nil and exposes no water edit functions. No water writer or world commands are provided. See `build/luau-test/macloader/macloader.log` for results. The native depth reader is restricted to the verified CF5E3BC2 image and requires the expected entry and diagnostic call signatures. On Flower Hill (`8bc760ee0dcf`) the live probe recorded dry ground, five consecutive positive depths (0.83195–1.35584 m), then dry ground again. Ground height plus depth stayed within 0.001 m of −0.762 m across the five wet samples at logged precision. This checks internal consistency, not absolute accuracy or write support.
+
+## Water tools for developers (opt-in, not packaged)
+
+With the same pinned checkouts, run `make water-menu`. With Steam running, launch from the repository root:
+
+```sh
+base="$PWD/build/water-menu"
+"$base/dtm-source" --macloader "$base/source-host/libdtmodloader.dylib" --root "$base" --windows-manifest telemetry
+```
+
+**Back up saves first. Changes autosave.** On foot in local single player, press Ctrl+Shift+Y to open or close the menu. Choose 1–50,000 litres and a 1–5 m radius, then click Add or Remove. The disc follows your feet and clips to map edges. Add raises depth uniformly by at most 1 m per click. Remove draws down wet cells until the specified volume is reached or the area runs dry. The panel reports immediate readback, not how much will remain after flow. Removing the same volume later is not an undo.
+
+There is no map or save-slot allowlist. The diagnostic requires the verified game build, a valid terrain grid and local gameplay. It runs a fixed chunk in a private VM, not Workshop scripts. Live evidence so far is limited to Flower Hill. After a one-cell round trip and a 200 L addition, the menu recorded six 10,000 L additions and 14 removals using a 2 m radius. All 20 immediate readbacks agreed with the requested or locally available volume within tolerance. Other map sizes have fixture coverage only.
 
 ## Test evidence
 

@@ -47,6 +47,11 @@ inline int depth(uint32_t x,uint32_t z,double* result) {
     *result=d;
     return 1;
 }
+}
+#ifdef DTM_WATER_TRIAL
+#include "water-live.hpp"
+#endif
+namespace probe {
 inline Depth findReader() {
     if (ml_game_build()!=0xCF5E3BC2u) return nullptr;
     for (uint32_t i=0;i<_dyld_image_count();++i) {
@@ -61,12 +66,25 @@ inline Depth findReader() {
         constexpr uint32_t call=0x97ea66a7;
         if (std::memcmp(reinterpret_cast<void*>(reader),signature,sizeof signature) ||
             std::memcmp(reinterpret_cast<void*>(diagnostic),&call,sizeof call)) return nullptr;
+#ifdef DTM_WATER_TRIAL
+        constexpr uint32_t writeCode[]={0xd10103ff,0x6d0123e9,0xa9024ff4,0xa9037bfd,0x9100c3fd,
+            0xaa0003f3,0xb9000fe1,0xbd000be0,0xf940f00a,0xf140815f};
+        constexpr uint32_t writeCall=0x97f4d161;
+        auto writer=uintptr_t(h)+0x627320;
+        if (!std::memcmp(reinterpret_cast<void*>(writer),writeCode,sizeof writeCode) &&
+            !std::memcmp(reinterpret_cast<void*>(uintptr_t(h)+0x8f2d9c),&writeCall,sizeof writeCall))
+            setDepth=reinterpret_cast<SetDepth>(writer);
+#endif
         return reinterpret_cast<Depth>(reader);
     }
     return nullptr;
 }
 inline const DTMWorldV1* provider() {
+#ifdef DTM_WATER_TRIAL
+    static const DTMWaterV1 water{1,sizeof(DTMWaterV1),grid,depth,writable,queueSize,writeCell};
+#else
     static const DTMWaterV1 water{1,sizeof(DTMWaterV1),grid,depth,nullptr,nullptr,nullptr};
+#endif
     static const MLLuau lua=[] {
         MLLuau l{};
         l.createtable=[](void* L,int a,int h){lua_createtable(static_cast<lua_State*>(L),a,h);};
@@ -93,7 +111,10 @@ inline const DTMWorldV1* provider() {
         return v;
     }();
     readDepth=findReader();
-    ml_log("DTM Luau: read-only native depth signature %s",readDepth ? "matched" : "unavailable");
+    ml_log("DTM Luau: native depth signature %s",readDepth ? "matched" : "unavailable");
+#ifdef DTM_WATER_TRIAL
+    ml_log("DTM water: native writer %s",setDepth ? "matched" : "unavailable");
+#endif
     return &w;
 }
 inline int invoke(lua_State* L) { return (*static_cast<Fn*>(lua_touserdata(L,lua_upvalueindex(1))))(L); }
@@ -104,8 +125,17 @@ inline bool initialize() {
             local y = terrain.height(x,z)
             local depth = terrain.water(x,z)
             assert(terrain.water(1e12,1e12) == nil)
-            assert(terrain.add_water == nil and terrain.remove_water == nil)
             return stats.fps, stats.tick_rate, y, depth
+        end, function(x: number, z: number, amount: number?, radius: number?)
+            if radius and amount then
+                if amount > 0 then return terrain.add_water(x,z,radius,amount) end
+                return terrain.remove_water(x,z,radius,-amount)
+            end
+            if amount then return terrain.add_water(x,z,0.60,amount) end
+            local add = terrain.add_water(x,z,0.10,0.01)
+            local mid = terrain.water(x,z)
+            local remove = terrain.remove_water(x,z,0.10,0.01)
+            return add, mid, remove, terrain.water(x,z)
         end
     )LUAU";
     vm.reset(luaL_newstate()); auto L=vm.get();
@@ -114,7 +144,11 @@ inline bool initialize() {
     for (auto& [lib,entries] : methods()) {
         lua_newtable(L);
         for (auto& [name,fn] : entries) {
+#ifdef DTM_WATER_TRIAL
+            if (name!="water" && name!="stats" && name!="add_water" && name!="remove_water") continue;
+#else
             if (name!="water" && name!="stats") continue;
+#endif
             lua_pushlightuserdata(L,&fn);
             lua_pushcclosure(L,invoke,name.c_str(),1);
             lua_setfield(L,-2,name.c_str());
@@ -140,23 +174,44 @@ inline bool initialize() {
     if (!code) return false;
     auto status=luau_load(L,"=DTM-read-only",code,size,0);
     free(code);
-    return !status && !lua_pcall(L,0,1,0) && lua_isfunction(L,-1);
+    return !status && !lua_pcall(L,0,2,0) && lua_isfunction(L,1) && lua_isfunction(L,2);
 }
 inline void sample(uintptr_t site,uintptr_t vehicle) {
-    if (failed || !site || !vehicle || ++ticks%120) return;
+    if (failed || !site || !vehicle) return;
+#ifdef DTM_WATER_TRIAL
+    static const MLApi* api=MLBind();
+    const bool request=api && api->KeyPressed("telemetry","water check");
+#else
+    constexpr bool request=false;
+#endif
+    bool periodic=++ticks%120==0;
+#ifdef DTM_WATER_MENU
+    if (!periodic && !request && !menu.open) return;
+#else
+    if (!periodic && !request) return;
+#endif
     if (!vm && !initialize()) { ml_log("DTM Luau: initialization failed"); failed=true; return; }
     double p[3]{}; ml_pose(vehicle,p);
     if (!std::isfinite(p[0]) || !std::isfinite(p[2])) return;
     auto L=vm.get();
     activeSite=site;
+#ifdef DTM_WATER_MENU
+    if (api) updateMenu(L,api,request,ml_is_walker(vehicle),p[0],p[2]);
+    if (!periodic) { activeSite=0; return; }
+#elif defined(DTM_WATER_TRIAL)
+    if (request) {
+        if (ml_is_walker(vehicle)) checkWater(L,api,p[0],p[2]);
+        else api->Toast("Stand on foot for the water test");
+    }
+#endif
     lua_pushvalue(L,1); lua_pushnumber(L,p[0]); lua_pushnumber(L,p[2]);
     int status=lua_pcall(L,2,4,0);
     activeSite=0;
     if (status) { ml_log("DTM Luau: %s",lua_tostring(L,-1)); failed=true; return; }
     char y[40]="nil",d[40]="nil";
-    if (lua_isnumber(L,4)) snprintf(y,sizeof y,"%.3f",lua_tonumber(L,4));
-    if (lua_isnumber(L,5)) snprintf(d,sizeof d,"%.5f",lua_tonumber(L,5));
-    ml_log("DTM Luau: fps=%.1f tick_rate=%.1f height=%s water=%s grid=%ux%u",lua_tonumber(L,2),lua_tonumber(L,3),y,d,width,height);
-    lua_settop(L,1);
+    if (lua_isnumber(L,5)) snprintf(y,sizeof y,"%.3f",lua_tonumber(L,5));
+    if (lua_isnumber(L,6)) snprintf(d,sizeof d,"%.5f",lua_tonumber(L,6));
+    ml_log("DTM Luau: fps=%.1f tick_rate=%.1f height=%s water=%s grid=%ux%u",lua_tonumber(L,3),lua_tonumber(L,4),y,d,width,height);
+    lua_settop(L,2);
 }
 }

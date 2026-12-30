@@ -84,7 +84,10 @@ build/routes: tests/routes.cpp $(ROUTE)/network.hpp
 include fyf.mk
 
 LUAU_SOURCE ?= ../luau
-.PHONY: test-luau luau-probe
+.PHONY: test-luau luau-probe water-menu
+water-menu: test-luau macloader-source
+	FYF_REPO="$(FYF_SOURCE)" bash tools/luau-probe.sh "$(LUAU_SOURCE)" water-menu
+
 luau-probe: test-luau macloader-source
 	bash tools/luau-probe.sh "$(LUAU_SOURCE)"
 
