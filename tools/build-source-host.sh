@@ -47,6 +47,9 @@ git -C "$repo" archive "$revision" src include third_party/imgui LICENSE | tar -
         "$project/examples/telemetry/telemetry.cpp" obj/imgui*.o -o telemetry.dylib
     "${cxx[@]}" -Wl,-export_dynamic "$project/tests/telemetry.cpp" obj/font_catalog.o obj/imgui*.o -o test-telemetry
     ./test-telemetry "$work/telemetry.dylib"
+    "${cxx[@]}" -Wl,-export_dynamic -DDTM_TEST_PANEL "$project/tests/placement.cpp" obj/imgui*.o -o test-placement
+    mkdir -p build
+    ./test-placement
 
     rak="$project/upstream/mod-settings"
     dest="$work/Mod Settings test/mods/rak_modsettings"

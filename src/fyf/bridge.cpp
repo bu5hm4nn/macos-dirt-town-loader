@@ -18,7 +18,7 @@
 #include "render.hpp"
 #endif
 #ifdef DTM_PLACEMENT_TEST
-#include "placement.hpp"
+#include "placement-menu.hpp"
 #endif
 #ifdef DTM_LUAU_PROBE
 #include "luau-probe.hpp"
@@ -73,13 +73,15 @@ void dispatch(uintptr_t site, bool frame) {
         sink->frame(site);
 #ifdef DTM_WATER_MENU
         probe::drawWater();
+#elif defined(DTM_PLACEMENT_TEST)
+        placement::drawPanel();
 #endif
         std::lock_guard lock(mouseLock);
         if (!mouseUsers.empty()) ml_free_mouse();
     } else if (site) {
         sink->tick(site);
 #ifdef DTM_PLACEMENT_TEST
-        placement::flush(site,sink->flushWorld);
+        if (sink->flushWorld) placement::flush(site,[]{ placement::menuStep(sink->flushWorld); });
 #endif
 #ifdef DTM_LUAU_PROBE
         auto m = ml_controlled(site);
@@ -288,6 +290,10 @@ extern "C" __attribute__((visibility("default"))) void ml_mod_switched(int on) {
     render::active = enabled && sink->size >= sizeof *sink && sink->sharedHead;
 #endif
     lastStep = 0;
+#ifdef DTM_PLACEMENT_TEST
+    placement::panel={};
+    placement::pending={};
+#endif
     std::lock_guard lock(mouseLock);
     mouseUsers.clear();
 }

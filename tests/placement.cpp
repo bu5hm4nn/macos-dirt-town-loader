@@ -1,4 +1,8 @@
 #include "../src/fyf/placement.hpp"
+#ifdef DTM_TEST_PANEL
+#include "../src/fyf/placement-menu.hpp"
+#include "imgui_internal.h"
+#endif
 #include <cassert>
 #include <cstdio>
 namespace {
@@ -31,6 +35,42 @@ extern "C" const MLApi* ModLoaderApi(int) {
     table.Toast=[](const char*){};
     return &table;
 }
+#ifdef DTM_TEST_PANEL
+float ml_disp_h=900;
+static int key;
+static unsigned freed,submissions;
+static uint64_t queued;
+void ml_free_mouse() { ++freed; }
+extern "C" int DTMMenuInputV1(int) { int value=key; key=0; return value; }
+int DTMWorldRequest(int action,uint64_t generation,uint64_t id,const char* name) {
+    assert(action==DTM_BRING && generation==placement::current.generation && id==3 && !strcmp(name,"dozer"));
+    ++submissions; queued=id; return 1;
+}
+static void panelTest() {
+    using namespace placement;
+    auto ctx=ImGui::CreateContext();
+    auto& io=ImGui::GetIO(); io.IniFilename=nullptr; io.DisplaySize={1440,900};
+    unsigned char* pixels; int width,height;
+    io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
+    ImGuiContextHook hook{}; hook.Type=ImGuiContextHookType_EndFramePre;
+    hook.Callback=[](ImGuiContext*,ImGuiContextHook*){ drawPanel(); };
+    ImGui::AddContextHook(ctx,&hook);
+    auto frame=[](int code){key=code; ImGui::NewFrame(); ImGui::Render(); return ImGui::GetDrawData()->TotalVtxCount;};
+    auto step=[] {flush(ml_site_now,[]{menuStep([]{ if (queued) {bring(queued); queued=0;} });});};
+    frame(109); step(); assert(frame(0)>0 && panel.rows.size()==1 && panel.open && freed==2);
+    panel.rows.push_back({2,"hauler"});
+    frame(125); assert(panel.selected==1); frame(126); assert(panel.selected==0);
+    steep=true; frame(36); assert(!submissions); step();
+    assert(submissions==1 && panel.status.find("steep")!=std::string::npos && placements==1);
+    steep=false; frame(36); step(); step();
+    assert(placements==2 && submissions==2 && panel.rows.empty());
+    frame(53); assert(!panel.open); frame(109); step(); frame(36); panel.clicked-=1; step();
+    assert(submissions==2 && panel.status.find("expired")!=std::string::npos);
+    frame(109); assert(!panel.open);
+    ImGui::DestroyContext(ctx);
+    puts("PASS: in-game ImGui draw, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
+}
+#endif
 int main() {
     uint32_t size=512; float cell=.25;
     std::memcpy(storage+0x3708+0x8c,&size,4); std::memcpy(storage+0x3708+0x90,&size,4);
@@ -47,8 +87,10 @@ int main() {
         player=machines[2]; assert(!h->canChange(3)); player=machines[0];
         vehicle.name="unverified"; assert(!h->canChange(3)); vehicle.name="dozer";
         placement::Target target{};
-        steep=true; assert(!placement::destination(placement::current,3,target)); steep=false;
-        blocked=true; assert(!placement::destination(placement::current,3,target)); blocked=false;
+        steep=true; assert(!placement::destination(placement::current,3,target));
+        assert(strstr(placement::message,"steep")); steep=false;
+        blocked=true; assert(!placement::destination(placement::current,3,target));
+        assert(strstr(placement::message,"already within 8 m")); blocked=false;
         storage[0x15260]=1; assert(!h->generation() && !h->canChange(3)); storage[0x15260]=0;
         h->menuOpen(1); assert(!h->bring(3)); h->menuOpen(0);
         assert(h->bring(3) && !h->bring(3));
@@ -58,4 +100,7 @@ int main() {
     placement::flush(ml_site_now,[]{assert(placement::pending.slot==0);});
     assert(placements==1);
     puts("PASS: opt-in placement scope, site, sparse slots, model, occupancy, slope, authority and one action per menu");
+#ifdef DTM_TEST_PANEL
+    panelTest();
+#endif
 }

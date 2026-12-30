@@ -11,9 +11,9 @@
 namespace {
 const DTMWorldV1* host;
 const MLApi* api;
-bool showMenu();
+int menuKey=0;
 double menuDeadline=0;
-bool presenting=false;
+double captureUntil=0;
 dtm::Water& water() { static dtm::Water service; return service; }
 int loaderStats(void* L) {
     auto& l = *host->luau;
@@ -117,12 +117,7 @@ int DTMWorldRequest(int action, uint64_t generation, uint64_t machine, const cha
 }
 
 void DTMWorldFlush(void) {
-    if (!host || !NSThread.isMainThread || presenting) return;
-    if (menuDeadline>0) {
-        bool fresh=menuDeadline>=dtm::nowMs();
-        menuDeadline=0;
-        if (fresh && NSApp.active && !showMenu()) api->Toast("No eligible machines. Stand on foot in single player.");
-    }
+    if (!host || !NSThread.isMainThread) return;
     water().update(host->generation(),dtm::nowMs());
     std::deque<Request> batch;
     batch.swap(pending());
@@ -141,61 +136,16 @@ void DTMWorldFlush(void) {
     }
 }
 
-@interface DTMMenuTarget : NSObject
-- (void)selectRequest:(NSMenuItem*)item;
-@end
-@implementation DTMMenuTarget
-- (void)selectRequest:(NSMenuItem*)item {
-    NSBlockOperation* operation = item.representedObject;
-    [operation start];
-}
-@end
-
-namespace {
-void addAction(NSMenu* menu, NSString* label, Request r) {
-    static DTMMenuTarget* target = [DTMMenuTarget new];
-    auto item = [menu addItemWithTitle:label action:@selector(selectRequest:) keyEquivalent:@""];
-    item.target = target;
-    item.representedObject = [NSBlockOperation blockOperationWithBlock:^{
-        if (!DTMWorldRequest(int(r.action), r.generation, r.machine, r.name.c_str()))
-            api->Log("loader", "F10 action rejected for %s", r.name.c_str());
-    }];
-}
-bool showMenu() {
-    auto generation = host->generation();
-    if (!generation) return false;
-    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Machines"];
-    if (host->bring || host->sendBack) {
-        auto count = host->slots();
-        if (count > maxSlots) return false;
-        for (uint32_t i = 0; i < count; ++i) {
-            auto id = host->machine(i);
-            if (!id || !host->canChange(id)) continue;
-            const char* name = host->name(id);
-            if (!name || !*name) continue;
-            auto title = [NSString stringWithFormat:@"%s (#%u)", name, i+1];
-            NSMenu* sub = [[NSMenu alloc] initWithTitle:title];
-            if (host->bring) addAction(sub, @"Bring to me", {Action::Bring, generation, id, name});
-            if (host->sendBack) addAction(sub, @"Send back", {Action::Return, generation, id, name});
-            [menu addItemWithTitle:title action:nil keyEquivalent:@""].submenu = sub;
-        }
-    }
-    if (host->deliver && host->catalogSize && host->catalogName && host->canChange(0)) {
-        auto count = host->catalogSize();
-        NSMenu* sub = [[NSMenu alloc] initWithTitle:@"Deliver"];
-        for (uint32_t i = 0; count <= maxSlots && i < count; ++i) {
-            auto name = host->catalogName(i);
-            if (name && *name) addAction(sub, [NSString stringWithFormat:@"Order %s", name], {Action::Deliver, generation, 0, name});
-        }
-        if (sub.numberOfItems) [menu addItemWithTitle:@"Deliver" action:nil keyEquivalent:@""].submenu = sub;
-    }
-    if (!menu.numberOfItems) return false;
-    presenting=true;
-    host->menuOpen(1);
-    @try { [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil]; }
-    @finally { host->menuOpen(0); presenting=false; }
-    return true;
-}
+// Input only: the source bridge renders the entire panel in the game's
+// ImGui frame. Never run a modal AppKit event loop from a simulation step.
+extern "C" int DTMMenuInputV1(int capture) {
+    if (!NSThread.isMainThread) return 0;
+    bool capturing=capture && NSApp.active && NSApp.keyWindow;
+    captureUntil=capturing ? dtm::nowMs()+500 : 0;
+    int key=menuKey;
+    menuKey=0;
+    if (capture && !capturing) return 53;
+    return dtm::nowMs()<=menuDeadline ? key : 0;
 }
 
 auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions) {
@@ -240,10 +190,15 @@ void setupWorld(MLApi& table, const DTMWorldV1* w) {
                                                  NSEventModifierFlagOption | NSEventModifierFlagControl);
                 bool shortcut=(event.keyCode==109 && !flags) ||
                     (event.keyCode==3 && flags==(NSEventModifierFlagControl | NSEventModifierFlagShift));
-                // The native provider borrows the site only inside a post-step
-                // flush. Queue the key edge, never a site or machine pointer.
-                if (!event.isARepeat && shortcut && NSApp.active && NSApp.keyWindow && !presenting) {
-                    menuDeadline=dtm::nowMs()+400;
+                auto key=event.keyCode;
+                bool navigation=dtm::nowMs()<captureUntil && !flags && (key==126 || key==125 || key==36 || key==76 || key==53);
+                if ((shortcut || navigation) && NSApp.active && NSApp.keyWindow) {
+                    // Never let an Enter edge overwrite an unrendered selection.
+                    if (event.isARepeat && key!=126 && key!=125) return nil;
+                    if (shortcut || key==53 || !menuKey || dtm::nowMs()>menuDeadline) {
+                        menuKey=shortcut ? 109 : int(key);
+                        menuDeadline=dtm::nowMs()+400;
+                    }
                     return nil;
                 }
                 return event;

@@ -67,7 +67,7 @@ build/placement-check: tests/placement.cpp src/fyf/placement.hpp src/fyf/gamepla
 .PHONY: placement-test
 placement-test: macloader-source build/placement-check
 	./build/placement-check
-	bash tools/placement-test.sh
+	FYF_REPO="$(FYF_SOURCE)" bash tools/placement-test.sh
 
 fyf-tests: macloader-bridge build/placement-check build/render-bindings build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
 	./build/render-bindings
