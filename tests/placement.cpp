@@ -10,7 +10,10 @@ struct Machine { uintptr_t unused; std::string name; } human{0,"walker"}, vehicl
 uintptr_t machines[]={uintptr_t(&human),0,uintptr_t(&vehicle)};
 alignas(16) unsigned char storage[0x15263]{};
 uintptr_t player=machines[0];
-unsigned placements=0;
+unsigned placements=0, nearbyMoves=0, returns=0;
+bool owner=true,clear=true;
+Machine newMachine{0,"delivered_demo"};
+static std::string ownedName="dozer";
 bool steep=false;
 const char* path="build/placement-run.txt";
 }
@@ -21,11 +24,12 @@ uintptr_t ml_controlled(uintptr_t){ return player; }
 int ml_is_walker(uintptr_t m){return m==machines[0];}
 uintptr_t* ml_machines(uintptr_t,size_t* n){*n=3; return machines;}
 void ml_pose(uintptr_t m,double p[3]) {
-    p[0]=50;p[1]=0;p[2]=m==machines[0]?50:(m==machines[1]?55:85);
+    p[0]=50;p[1]=0;p[2]=m==machines[0]?50:(m==uintptr_t(&newMachine)?95:(m==machines[1]?55:85));
 }
 void ml_forward(uintptr_t,float f[3]) { f[0]=0; f[1]=0; f[2]=1; }
 float ml_ground(uintptr_t,float,float z){return steep && z>=55.5f ? 3 : 0;}
 int ml_place(uintptr_t site,uintptr_t m,float x,float z,float yaw) {
+    if (m==uintptr_t(&newMachine)) { assert(x==55 && z==51 && yaw==1); ++nearbyMoves; return 0; }
     assert(site==ml_site_now && m==machines[2] && x==50 && z==54 && yaw==0);
     ++placements; return 0;
 }
@@ -33,6 +37,7 @@ extern "C" const char* DTMRunLogV1(){return path;}
 extern "C" const MLApi* ModLoaderApi(int) {
     static MLApi table{};
     table.Toast=[](const char*){};
+    table.MachineName=[](uintptr_t m,char* out,int n){return snprintf(out,n,"%s",reinterpret_cast<Machine*>(m)->name.c_str());};
     return &table;
 }
 static station::Source stationFixture();
@@ -42,10 +47,14 @@ float ml_disp_h=900;
 static int key;
 static unsigned freed,submissions;
 static uint64_t queued;
-static bool queuedOrder;
+static bool queuedOrder,queuedReturn;
 void ml_free_mouse() { ++freed; }
 extern "C" int DTMMenuInputV1(int) { int value=key; key=0; return value; }
 int DTMWorldRequest(int action,uint64_t generation,uint64_t id,const char* name) {
+    if (action==DTM_SEND_BACK) {
+        assert(id==3 && !strcmp(name,"dozer") && placement::provider()->canChange(id));
+        queuedReturn=true; return 1;
+    }
     if (action==DTM_DELIVER) {
         assert(!id && generation==placement::current.generation && !strcmp(name,"dozer"));
         assert(placement::provider()->canChange(0)); queuedOrder=true; return 1;
@@ -66,20 +75,22 @@ static void panelTest() {
     auto step=[] {flush(ml_site_now,[]{menuStep([]{
         if (queued) {bring(queued); queued=0;}
         if (queuedOrder) {queuedOrder=false; assert(provider()->deliver("dozer"));}
+        if (queuedReturn) {queuedReturn=false; assert(provider()->sendBack(3));}
     });});};
-    frame(109); step(); assert(frame(0)>0 && panel.rows.size()==1 && panel.open && freed==2);
+    auto relocate=[&]{frame(109); frame(123); step();};
+    relocate(); assert(frame(0)>0 && panel.rows.size()==1 && panel.open && freed==3);
     panel.rows.push_back({2,"hauler"});
     frame(125); assert(panel.selected==1); frame(126); assert(panel.selected==0);
     steep=true; frame(36); assert(!submissions); step();
     assert(submissions==1 && panel.status.find("steep")!=std::string::npos && placements==1);
     steep=false; frame(36); step(); step();
     assert(placements==2 && submissions==2 && !panel.open && panel.status.empty());
-    frame(109); step(); frame(36); panel.clicked-=1; step();
+    relocate(); frame(36); panel.clicked-=1; step();
     assert(submissions==2 && panel.status.find("expired")!=std::string::npos);
     frame(109); assert(!panel.open);
     // Click the second row, not the keyboard selection. Exercise ImGui's real
     // mouse press and release handling, not a call to the Enter shortcut.
-    frame(109); step();
+    relocate();
     panel.rows.insert(panel.rows.begin(),Row{2,"hauler"});
     frame(0); frame(0);
     ImGuiWindow* child=nullptr;
@@ -99,45 +110,76 @@ static void panelTest() {
     step(); step(); assert(submissions==3 && placements==3 && !panel.open && panel.status.empty());
     frame(53);
     vehicle.name="delivered_jk_k8";
-    frame(109); step(); frame(0);
+    relocate(); frame(0);
     assert(panel.rows.size()==1 && panel.rows[0].slot==3 && panel.rows[0].model==vehicle.name);
     assert(!strcmp(sheet::title(panel.rows[0].model),"JK Equipment K8"));
     frame(36); vehicle.name="delivered_jk_k8_2"; step();
     assert(panel.status.find("expired")!=std::string::npos && submissions==3);
     frame(53); vehicle.name="dozer";
     station::source=stationFixture(); station::source.order=nullptr;
-    frame(109); step(); frame(124); step(); frame(0);
-    assert(panel.shopping && panel.shop.rows.size()==2 && !panel.shop.reviewing());
+    station::source.stockCount=1;
+    frame(109); step(); frame(0);
+    assert(panel.shopping && panel.shop.action==station::Action::bring && panel.shop.rows.size()==1);
+    assert(panel.shop.rows.front().id=="jk_k8");
+    frame(1); step(); assert(panel.shop.rows.size()==2 && panel.shop.rows.back().id=="dozer");
+    station::source.stockCount=4096;
+    frame(48); step(); assert(panel.shop.rows.size()==1 && panel.shop.rows[0].kind==1);
+    frame(48); step(); assert(panel.shop.rows.size()==1 && panel.shop.rows[0].kind==0x102);
+    frame(48); step(); frame(124); step(); frame(0);
+    assert(panel.shop.action==station::Action::station && panel.shop.rows.size()==2 && !panel.shop.reviewing());
     frame(36); step(); frame(0);
     assert(panel.shop.reviewing() && panel.shop.quote.price==1234);
     frame(36); frame(16); step(); assert(submissions==3 && panel.shop.reviewing());
     frame(53); assert(panel.open && !panel.shop.reviewing());
-    frame(123); step(); assert(!panel.shopping && panel.rows.size()==1);
+    frame(123); step(); assert(panel.shopping && panel.shop.action==station::Action::bring);
     station::source=stationFixture();
     unsigned before=orders;
     frame(124); step(); frame(36); step(); frame(36); frame(16); step();
     assert(panel.shop.reviewing() && orders==before);
     panel.shop.reviewed-=1; frame(16); step(); step();
     assert(!panel.open && orders==before+1 && !queuedOrder);
+    frame(109); step(); frame(124); step(); frame(124); step(); frame(36); step();
+    assert(panel.shop.returning() && panel.shop.slot==2 && !returns);
+    panel.shop.reviewed-=1; owner=false; frame(16); step(); assert(!returns);
+    owner=true; frame(36); step(); panel.shop.reviewed-=1; frame(16); step(); step();
+    assert(!panel.open && returns==1 && orders==before+1);
     ImGui::DestroyContext(ctx);
     puts("PASS: station tab keyboard review, preview does not order, back and placement navigation");
     puts("PASS: in-game ImGui draw, single-click placement, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
 }
 #endif
-static station::Entry entries[]={{"dozer","Dozer",0,0x100},{"jk_k8","Demo mod",0,0x100},{"walker","Walker",0,0x100},{"hidden","Hidden",0,0x200}};
+static station::Entry entries[]={{"dozer","Dozer",0,0x100},{"jk_k8","Demo mod",0,0x100},{"walker","Walker",0,0x100},{"hidden","Hidden",0,0x200},{"box","Box",0,1},{"tipper","Trailer",0,0x102}};
 static double fee=1234;
 static bool refused=false;
 static station::Source stationFixture() {
-    return {[]{return station::List{entries,4};},[](uintptr_t){return 9;},
+    station::Source src{[]{return station::List{entries,6};},[](uintptr_t){return 9;},
         [](uintptr_t,const std::string&){return fee;},
         [](uintptr_t,const std::string&)->const char* {return refused ? "capacity" : nullptr;},
         [](uintptr_t site,const std::string& name,std::string*,bool flag){
             assert((site==1 || site==ml_site_now) && name=="dozer" && !flag); ++orders; return 0;
         }};
+    src.rowOf=[](uintptr_t,size_t)->const std::string* {return &ownedName;};
+    src.owned=[](uintptr_t,size_t){return owner;};
+    src.station=[](uintptr_t,const double*,uintptr_t){return uintptr_t(1);};
+    src.findMine=[](uintptr_t,int,const std::string& id){return id==ownedName?2:-1;};
+    src.sendCheck=[](uintptr_t,int,int)->const char* {return refused ? "in use" : nullptr;};
+    src.send=[](uintptr_t,int slot,std::string*){assert(slot==2); ++returns; return slot;};
+    src.nearby=[](uintptr_t,size_t slot,size_t ref,float* x,float* z,float* yaw)->const char* {
+        assert(slot==1 && ref==0); *x=55; *z=51; *yaw=1; return clear?nullptr:"blocked";
+    };
+    return src;
 }
 static void stationTest() {
     auto s=stationFixture();
-    assert(station::catalog(s).size()==2);
+    assert(station::catalog(s).size()==4);
+    s.stockCount=1;
+    auto sorted=station::catalog(s);
+    station::configureTrailers("jk_k8:box,other:tipper");
+    assert(station::groupFor(sorted[0],sorted,false)==2);
+    assert(station::groupFor(sorted[1],sorted,false)==-1 && station::groupFor(sorted[1],sorted,true)==1);
+    assert(station::groupFor(sorted[2],sorted,false)==2);
+    station::configureTrailers("");
+    assert(sorted.front().id=="jk_k8" && sorted.front().mod && sorted.back().id=="dozer" && !sorted.back().mod);
     assert(!station::quote(s,1,"hidden").reason.empty());
     auto q=station::quote(s,1,"dozer");
     assert(q.price==1234 && q.vehicles==9 && q.reason.empty() && !orders);
@@ -164,7 +206,7 @@ int main() {
     std::memcpy(storage+0x3708+0x8c,&size,4); std::memcpy(storage+0x3708+0x90,&size,4);
     std::memcpy(storage+0x3708+0x9c,&cell,4);
     auto w=placement::provider();
-    assert(!w->generation() && !w->bring(3) && !w->sendBack && !w->move && !w->removeMachine);
+    assert(!w->generation() && !w->bring(3) && (!w->sendBack || !w->sendBack(3)) && !w->move && !w->removeMachine);
     assert(!w->deliver || !w->deliver("dozer"));
     std::ofstream(path)<<"site 'start' loaded in 1 ms\n";
     placement::flush(ml_site_now,[]{ assert(!placement::provider()->slots()); });
@@ -219,6 +261,18 @@ int main() {
     assert(strstr(search.find(target,level),"edge"));
     puts("PASS: close placement, three stock footprints, rotated terrain, offset fallback, obstruction, slope and authority");
 #ifdef DTM_TEST_PANEL
+    machines[1]=uintptr_t(&newMachine); ownedName="demo";
+    placement::flush(ml_site_now,[]{
+        using namespace placement;
+        auto check=[](bool fresh,bool near,const char* id){
+            receipt={1,4,200,id,current.generation-1,near,fresh}; observeOrder();
+        };
+        check(false,true,"demo"); check(true,false,"demo"); check(true,true,"wrong");
+        owner=false; check(true,true,"demo"); owner=true; clear=false; check(true,true,"demo");
+        assert(!nearbyMoves); clear=true; check(true,true,"demo"); assert(nearbyMoves==1);
+    });
+    machines[1]=0; ownedName="dozer";
+    puts("PASS: dynamic nearby delivery only for a new owned matching slot; station fallback on refusal");
     panelTest();
 #endif
 }

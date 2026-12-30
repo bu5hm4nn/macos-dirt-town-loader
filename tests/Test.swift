@@ -150,6 +150,11 @@ func asset(_ name: String, _ text: String) throws {
     try fm.createDirectory(at: target.deletingLastPathComponent(),withIntermediateDirectories:true)
     try Data(text.utf8).write(to:target,options:.atomic)
 }
+try asset("trailer_meta/mod.toml","[[spawner_trailer]]\ntrailer = \"demo_trailer\"\ncombination = \"demo_combo\"\n")
+let trailerMetadata=try run("fyf-game",mod:"trailer_meta",extra:dataArgs,launcher:"fyf-tests/dtm")
+check(trailerMetadata.contains("trailer_meta: data-only package"),trailerMetadata)
+try asset("trailer_meta/mod.toml","[[spawner_trailer]]\ntrailer = \"bad:delimiter\"\n")
+_ = try run("fyf-game",mod:"trailer_meta",extra:dataArgs,expected:2,launcher:"fyf-tests/dtm")
 try asset("base/override/props.toml","base")
 try asset("base/override/lang/sample.toml","loser")
 try asset("unselected/override/bad.toml","not selected")

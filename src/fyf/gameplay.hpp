@@ -5,12 +5,13 @@ namespace dtm {
 // An additional gate for opt-in tools, not evidence of simulation ownership.
 // A menu has a real site and a controller too. Require a completed non-menu
 // world build in this process, and stop on transitions or networking.
-inline bool gameplay(std::istream& run) {
+inline bool gameplay(std::istream& run,unsigned* epoch=nullptr) {
+    unsigned builds=0;
     bool building=false, loaded=false, ready=false;
     std::string line;
     while (std::getline(run,line)) {
         if (line.find("world build begins")!=line.npos) {
-            building=true; loaded=ready=false;
+            ++builds; building=true; loaded=ready=false;
         } else if (line.rfind("site '",0)==0 && line.find("' loaded in ")!=line.npos) {
             loaded=building && line.rfind("site 'start' loaded in ",0)!=0;
             ready=false;
@@ -22,6 +23,7 @@ inline bool gameplay(std::istream& run) {
             building=ready=false;
         }
     }
+    if (epoch) *epoch=builds;
     return run.eof() && !run.bad() && ready;
 }
 }

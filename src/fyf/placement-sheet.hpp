@@ -50,7 +50,7 @@ inline bool machine(uint64_t slot,const std::string& model,double distance,bool 
     float left=text(fBold,18,title(model),line+14*k,fg);
     float right=text(fMono,15,metres,b.x-116*k,fg,true);
     if (!selected && !down) Leader(dl,left+10*k,right-9*k,a.y+h*.59f,.32f);
-    text(fBlack,13,"BRING",b.x-38*k,selected||down ? fg : kRed,true);
+    text(fBlack,13,"MOVE",b.x-38*k,selected||down ? fg : kRed,true);
     ImU32 accent=selected||down ? fg : kRed;
     float x=b.x-22*k,y=a.y+h*.5f;
     dl->AddLine({x-6*k,y-5*k},{x,y},accent,2*k);

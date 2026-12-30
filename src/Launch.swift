@@ -12,6 +12,7 @@ struct Plugin: Encodable {
     let id: String
     let path: String
     var dataOnly = false
+    var trailers = [[String:String]]()
     var events: [String] = []
     var defaults: [String: String] = [:]
     var help: [String: String] = [:]
@@ -33,6 +34,7 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
     var plugin = Plugin(id: id, path: binary.path)
     var headers = Set<String>()
     var settings = [[String: String]]()
+    var trailerSection = false
     var enabled = true
     let decoder = JSONDecoder()
     var pending = ""
@@ -55,13 +57,24 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
             pending = content
             continue
         }
-        if content == "[[setting]]" { settings.append([:]); continue }
+        if content == "[[setting]]" { trailerSection=false; settings.append([:]); continue }
+        if content == "[[spawner_trailer]]" { trailerSection=true; plugin.trailers.append([:]); continue }
         guard !quoted, let eq = content.firstIndex(of: "=") else { throw error }
         let key = content[..<eq].trimmingCharacters(in: .whitespaces)
         let raw = content[content.index(after: eq)...].trimmingCharacters(in: .whitespaces)
         func decode<T: Decodable>(_ type: T.Type) throws -> T {
             guard let result = try? decoder.decode(type, from: Data(raw.utf8)) else { throw error }
             return result
+        }
+        if trailerSection {
+            let i=plugin.trailers.count-1
+            let value=try decode(String.self)
+            guard ["trailer","combination"].contains(key), plugin.trailers[i][key]==nil,
+                  !value.isEmpty, value.utf8.count<=128,
+                  value.range(of:"^[a-zA-Z0-9_.-]+$",options:.regularExpression) != nil,
+                  !value.contains(where: \.isNewline) else { throw error }
+            plugin.trailers[i][key]=value
+            continue
         }
         if !settings.isEmpty {
             let i = settings.count - 1
@@ -103,6 +116,7 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
     }
     guard pending.isEmpty else { throw LaunchError("\(id): unterminated array") }
     guard enabled else { return nil }
+    guard plugin.trailers.allSatisfy({ $0["trailer"] != nil }) else { throw LaunchError("\(id): missing trailer id") }
     guard windows || (plugin.needs.contains(binary.lastPathComponent) && headers.contains("game")) else { throw LaunchError("\(id): missing game or native library in needs") }
     var declared = Set<String>()
     for row in settings {
@@ -173,7 +187,7 @@ func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
             }
         }
         try collect(explicit ? sub : folder, [])
-        if mod.dataOnly && names.isEmpty { throw LaunchError("\(mod.id): no loose data files") }
+        if mod.dataOnly && names.isEmpty && mod.trailers.isEmpty { throw LaunchError("\(mod.id): no loose data files") }
     }
     // The pinned source host uses a bounded 64 KiB cache stamp.
     let prefix = Bundle.main.executableURL!.resolvingSymlinksInPath().deletingLastPathComponent().path.utf8.count
@@ -392,6 +406,11 @@ func launch() throws {
         return
     }
     // Do not inherit activation from the caller. Enable only requested events.
+    unsetenv("DTM_SPAWNER_TRAILERS")
+    let trailers=mods.flatMap(\.trailers).map { ($0["trailer"] ?? "") + ":" + ($0["combination"] ?? "") }.joined(separator:",")
+    if macloader != nil && !trailers.isEmpty && setenv("DTM_SPAWNER_TRAILERS",trailers,1) != 0 {
+        throw LaunchError("Could not configure trailer categories")
+    }
     unsetenv("DTM_RENDER_EVENTS")
     if macloader != nil && !render.isEmpty && setenv("DTM_RENDER_EVENTS",render,1) != 0 {
         throw LaunchError("Could not configure render events")

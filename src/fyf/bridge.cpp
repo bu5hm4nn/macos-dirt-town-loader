@@ -283,6 +283,8 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
 #ifdef DTM_LUAU_PROBE
         a.world = probe::provider();
 #elif defined(DTM_PLACEMENT_TEST)
+        if (const auto* list=std::getenv("DTM_SPAWNER_TRAILERS")) station::configureTrailers(list);
+        unsetenv("DTM_SPAWNER_TRAILERS");
         station::source=station::resolve();
         a.world = placement::provider();
 #endif

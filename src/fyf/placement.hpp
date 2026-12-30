@@ -51,12 +51,12 @@ struct Scope {
     bool allowed(uint64_t id) const { return walker() && name(id) && at(id)!=ml_controlled(site); }
 };
 inline thread_local Scope current;
-inline bool playing() {
+inline bool playing(unsigned* epoch=nullptr) {
     auto log=reinterpret_cast<const char*(*)()>(dlsym(RTLD_DEFAULT,"DTMRunLogV1"));
     const char* path=log ? log() : nullptr;
     if (!path) return false;
     std::ifstream input(path);
-    return input && dtm::gameplay(input);
+    return input && dtm::gameplay(input,epoch);
 }
 // Copy only scalar observations. Re-resolve the model and slot at the next
 // step; never reuse an old site or machine pointer, even for diagnostics.
@@ -135,31 +135,109 @@ inline thread_local station::Permit permit;
 inline thread_local std::vector<station::Quote> offerings;
 inline thread_local std::string orderStatus;
 inline thread_local int delivered=-1;
-struct OrderReadback { int slot=-1, before=0; double fee=0; std::string id; };
+struct OrderReadback {
+    int slot=-1, before=0;
+    double fee=0;
+    std::string id;
+    uint64_t generation=0;
+    bool nearby=false,newSlot=false;
+};
+inline bool ownedRow(int slot,const std::string& id) {
+    auto& source=station::source;
+    if (slot<0 || slot>=4096 || !current.local() || !source.owned || !source.rowOf) return false;
+    auto m=current.at(uint64_t(slot)+1);
+    if (!m || ml_is_walker(m) || m==ml_controlled(current.site) || !source.owned(current.site,slot)) return false;
+    auto row=source.rowOf(current.site,slot);
+    return row && *row==id;
+}
+inline bool hasStation() {
+    auto m=current.walker();
+    if (!m || !station::source.station) return false;
+    alignas(32) double p[4]{}; ml_pose(m,p);
+    return std::isfinite(p[0]) && std::isfinite(p[2]) && station::source.station(current.site,p,0);
+}
+inline int returnSlot(const std::string& id) {
+    auto& source=station::source;
+    if (!current.walker() || !source.findMine || !source.sendCheck || !source.send) return -1;
+    int slot=source.findMine(current.site,0,id);
+    return ownedRow(slot,id) ? slot : -1;
+}
+inline thread_local int returnTarget=-1;
+inline bool returnAllowed(uint64_t id) {
+    return permit.action==station::Action::sendBack && current.generation && permit.generation==current.generation &&
+        current.opened && returnTarget>=0 && id==uint64_t(returnTarget)+1 && current.walker() && ownedRow(returnTarget,permit.expected.id);
+}
+inline int sendBack(uint64_t id) {
+    if (!current.closed || !returnAllowed(id) || !playing()) return 0;
+    current.closed=false;
+    auto ticket=permit; permit={};
+    int slot=returnSlot(ticket.expected.id);
+    if (slot<0 || slot!=returnTarget) {orderStatus="Owned machine changed. Review again.";return 0;}
+    auto& src=station::source;
+    if (auto refusal=src.sendCheck(current.site,0,slot)) {orderStatus=station::text(refusal,220);return 0;}
+    int result=src.send(current.site,slot,&orderStatus);
+    ml_log("DTM station: send back %s slot=%d result=%d",ticket.expected.id.c_str(),slot,result);
+    delivered=result;
+    return result>=0;
+}
 inline thread_local OrderReadback receipt;
 inline void observeOrder() {
     if (receipt.slot == -1) return;
     auto sample=receipt; receipt={};
-    if (!current.local() || !station::source.count || !playing()) {
+    if (current.generation!=sample.generation+1 || !current.local() || !station::source.count || !playing()) {
         ml_log("DTM station: delivery readback unavailable"); return;
     }
     auto m=current.at(uint64_t(sample.slot)+1);
     auto api=MLBind();
     char name[201]{};
     bool found=m && api && api->MachineName && api->MachineName(m,name,sizeof name)>0;
-    ml_log("DTM station: next step order=%s quoted=%.2f slot=%d machine=%s vehicles=%d->%d",
-           sample.id.c_str(),sample.fee,sample.slot,found?name:"unknown",sample.before,station::source.count(current.site));
+    bool owned=sample.newSlot && ownedRow(sample.slot,sample.id);
+    ml_log("DTM station: next step order=%s quoted=%.2f slot=%d machine=%s vehicles=%d->%d new=%d owned=%d",
+           sample.id.c_str(),sample.fee,sample.slot,found?name:"unknown",sample.before,station::source.count(current.site),int(sample.newSlot),int(owned));
+    if (!sample.nearby) return;
+    auto fallback=[](const char* reason){
+        ml_log("DTM station: %s; left at game delivery spot",reason);
+        if (auto a=MLBind(); a && a->Toast) a->Toast("Ordered. Left at the game's delivery spot.");
+    };
+    auto walker=current.walker();
+    if (!owned || !walker || !station::source.nearby) return fallback("Unconfirmed new machine or player");
+    double pos[3]{},ref[3]{}; ml_pose(m,pos); ml_pose(walker,ref);
+    double distance=std::hypot(pos[0]-ref[0],pos[2]-ref[2]);
+    if (!std::isfinite(distance)) return fallback("Invalid position");
+    if (distance<=30.) {ml_log("DTM station: already nearby (%.1f m)",distance);return;}
+    size_t count=0; auto list=ml_machines(current.site,&count);
+    if (!list || count>4096) return fallback("Invalid roster");
+    auto it=std::find(list,list+count,walker);
+    if (it==list+count) return fallback("No local walker");
+    float x=NAN,z=NAN,yaw=NAN;
+    // Ask the game to test the delivered machine's own geometry. No profile
+    // whitelist and no guessed radius for Workshop machines or attachments.
+    if (station::source.nearby(current.site,sample.slot,size_t(it-list),&x,&z,&yaw) ||
+        !std::isfinite(x) || !std::isfinite(z) || !std::isfinite(yaw) ||
+        std::hypot(x-ref[0],z-ref[2])>500 || !ownedRow(sample.slot,sample.id) ||
+        current.at(uint64_t(sample.slot)+1)!=m || ml_place(current.site,m,x,z,yaw)!=0)
+        return fallback("No verified clear location");
+    ml_log("DTM station: placed new %s beside player at %.1f, %.1f",sample.id.c_str(),x,z);
 }
 inline bool canOrder() {
-    return station::source.order && current.walker() && current.opened &&
+    return (permit.action==station::Action::bring || permit.action==station::Action::station) &&
+        station::source.order && current.walker() && current.opened &&
         permit.generation==current.generation && permit.generation && playing();
 }
 inline int deliver(const char* model) {
     if (!current.closed || !canOrder()) return 0;
     current.closed=false;
     orderStatus.clear();
+    if (permit.action==station::Action::station && !hasStation()) {
+        orderStatus="No forward station. Use Bring to me."; return 0;
+    }
+    size_t count=0; auto list=ml_machines(current.site,&count);
+    if (!list || count>4096) return 0;
+    std::vector<bool> occupied(count);
+    for (size_t i=0;i<count;++i) occupied[i]=list[i]!=0;
     delivered=permit.deliver(station::source,current.site,current.generation,model,orderStatus);
-    if (delivered>=0) receipt={delivered,permit.expected.vehicles,permit.expected.price,permit.expected.id};
+    if (delivered>=0) receipt={delivered,permit.expected.vehicles,permit.expected.price,permit.expected.id,
+        current.generation,permit.action==station::Action::bring,size_t(delivered)>=count || !occupied[delivered]};
     ml_log("DTM station: order %s result=%d",model,delivered);
     return delivered>=0;
 }
@@ -174,8 +252,9 @@ inline const DTMWorldV1* provider() {
             return uint32_t(n);
         };
         w.machine=[](uint32_t slot) { return current.at(uint64_t(slot)+1) ? uint64_t(slot)+1 : 0; };
-        w.name=[](uint64_t id){return current.name(id);};
-        w.canChange=[](uint64_t id){return int(id ? current.allowed(id) : canOrder());};
+        w.name=[](uint64_t id){return returnAllowed(id) ? permit.expected.id.c_str() : current.name(id);};
+        w.canChange=[](uint64_t id){return int(id ? (permit.action==station::Action::sendBack ? returnAllowed(id) : current.allowed(id)) : canOrder());};
+        if (station::source.send) w.sendBack=sendBack;
         if (station::source.catalog) {
             w.catalogSize=[] {return uint32_t(offerings.size());};
             w.catalogName=[](uint32_t slot)->const char* {return slot<offerings.size() ? offerings[slot].id.c_str() : nullptr;};
@@ -194,7 +273,7 @@ inline void flush(uintptr_t site,void(*fn)()) {
     observe();
     observeOrder();
     fn();
-    permit={}; offerings.clear();
+    permit={}; offerings.clear(); returnTarget=-1;
     current={};
 }
 }

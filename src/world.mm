@@ -14,7 +14,7 @@ const MLApi* api;
 int menuKey=0;
 double menuDeadline=0;
 double captureUntil=0;
-bool orderKey=false;
+bool orderKey=false,categoryKey=false;
 dtm::Water& water() { static dtm::Water service; return service; }
 int loaderStats(void* L) {
     auto& l = *host->luau;
@@ -180,6 +180,7 @@ extern "C" int DTMMenuInputV1(int capture) {
     bool capturing=capture && NSApp.active && NSApp.keyWindow;
     captureUntil=capturing ? dtm::nowMs()+500 : 0;
     orderKey=capturing && capture==2;
+    categoryKey=capturing && capture==3;
     int key=menuKey;
     menuKey=0;
     if (capture && !capturing) return 53;
@@ -233,7 +234,7 @@ void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau) {
                 bool shortcut=(event.keyCode==109 && !flags) ||
                     (event.keyCode==3 && flags==(NSEventModifierFlagControl | NSEventModifierFlagShift));
                 auto key=event.keyCode;
-                bool navigation=dtm::nowMs()<captureUntil && !flags && (key==126 || key==125 || key==36 || key==76 || key==53 || key==123 || key==124 || (orderKey && key==16));
+                bool navigation=dtm::nowMs()<captureUntil && !flags && (key==126 || key==125 || key==36 || key==76 || key==53 || key==123 || key==124 || (orderKey && key==16) || (categoryKey && (key==48 || key==1)));
                 if ((shortcut || navigation) && NSApp.active && NSApp.keyWindow) {
                     // Never let an Enter edge overwrite an unrendered selection.
                     if (event.isARepeat && key!=126 && key!=125) return nil;

@@ -19,19 +19,27 @@ struct Panel {
     std::string status;
     bool shopping=false;
     StationPage shop;
+    int tab() const { return shopping ? int(shop.action) : int(station::Action::relocate); }
+    void select(int next) {
+        if (next==tab() || requested || shop.intent!=StationPage::Intent::none) return;
+        int group=shop.group;
+        shopping=next!=int(station::Action::relocate);
+        shop={}; shop.action=station::Action(next); shop.group=group;
+        rows.clear(); status.clear(); selected=0; scroll=true; refresh=!shopping; nextDistance=0;
+    }
     void input(int key,double now) {
         if (open && shopping && shop.reviewing() && key==53) {shop.input(key,now);return;}
         if (key==109 || (open && key==53)) {
             bool show=!open;
             *this=Panel{};
             open=refresh=show; seen=now;
+            if (show && station::source.catalog) select(0);
             ml_log("DTM: in-game machine menu %s",open?"open":"closed");
             return;
         }
         if (!open || requested) return;
-        if (station::source.catalog && (key==123 || key==124) && shopping!=(key==124)) {
-            shopping=key==124; shop={}; rows.clear(); status.clear(); selected=0; scroll=true;
-            refresh=!shopping; nextDistance=0; return;
+        if (station::source.catalog && (key==123 || key==124)) {
+            select((tab()+(key==124 ? 1 : 3))%4); return;
         }
         if (shopping) { shop.input(key,now); return; }
         if (rows.empty()) return;
@@ -53,10 +61,10 @@ inline void menuStep(void (*flushWorld)()) {
     const auto* w=provider();
     bool submit=panel.requested;
     panel.requested=false;
-    if (time-panel.seen>.5) { panel.input(53,time); flushWorld(); return; }
+    if (time-panel.seen>.5) { panel.input(109,time); flushWorld(); return; }
     panel.seen=time;
     if (!current.walker()) {
-        if (panel.shopping) panel.input(123,time);
+        if (panel.shopping) {panel.shop={}; panel.select(3);}
         if (panel.refresh || !panel.rows.empty()) panel.report("Stand on foot in single player, then reopen the menu.");
         panel.refresh=false; panel.rows.clear(); flushWorld(); return;
     }
@@ -120,9 +128,9 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
     double time=now();
     bool wasOpen=panel.open;
     const bool confirm=panel.shopping && panel.shop.canConfirm(time);
-    panel.input(poll(confirm ? 2 : int(wasOpen)),time);
+    panel.input(poll(confirm ? 2 : wasOpen && panel.shopping ? 3 : int(wasOpen)),time);
     if (!panel.open) { if (wasOpen) poll(0); return; }
-    if (time-panel.seen>.5) {panel.input(53,time); poll(0); return;}
+    if (time-panel.seen>.5) {panel.input(109,time); poll(0); return;}
     ml_free_mouse();
     MLImGui gui{};
     const bool resolved=getGui && getGui(&gui);
@@ -139,12 +147,11 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
         ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoNav;
     if (ImGui::Begin("##dtm_machine_sheet",nullptr,flags)) {
         paper::Sheet();
-        bool close=paper::Title(station::source.catalog ? "MACHINES" : "BRING TO ME");
+        bool close=paper::Title(station::source.catalog ? "MACHINES" : "RELOCATE");
         if (station::source.catalog) {
-            float w=(ImGui::GetContentRegionAvail().x-10*scale)*.5f;
-            if (paper::Button("Bring to me",{w,0},!panel.shopping)) panel.input(123,time);
-            ImGui::SameLine();
-            if (paper::Button("Station",{w,0},panel.shopping)) panel.input(124,time);
+            const char* actions[]={"Bring to me","At the station","Send back","Relocate"};
+            int selected=paper::ButtonRow(actions,panel.tab(),4100,12);
+            if (selected>=0) panel.select(selected);
         }
         if (panel.shopping) {
             panel.shop.draw(scale,time);
@@ -154,7 +161,7 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
         } else {
         {
             paper::Font font(paper::fLabel,16);
-            ImGui::TextUnformatted("Click to bring a machine close. Keep the area clear.");
+            ImGui::TextUnformatted("Move an existing machine for free. Keep the area clear.");
             ImGui::TextUnformatted("Idle, unattached machines only. Changes autosave.");
         }
         ImGui::Dummy({0,2*scale});
@@ -185,7 +192,7 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
         paper::Rule();
         if (!panel.rows.empty()) {
             paper::Font font(paper::fMonoBold,14);
-            ImGui::TextUnformatted("UP/DOWN  Select    ENTER  Bring");
+            ImGui::TextUnformatted("UP/DOWN  Select    ENTER  Move");
             ImGui::SameLine(370*scale);
         }
         if (paper::Button("Esc  Close",{115*scale,0},false)) close=true;
