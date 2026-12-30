@@ -18,6 +18,10 @@ jobs:
           test "$(git -C ../follow-your-feet-macloader rev-parse HEAD)" = cef1545088307da676145b22593a00eaa743406b
       - name: ImGui telemetry and third-party Mod Settings proof
         run: make macloader-source
+      - name: Test loader callbacks in the pinned standalone Luau VM
+        run: |
+          git clone --depth 1 --branch 0.751 https://github.com/luau-lang/luau.git ../luau
+          make test-luau
   windows-sdk:
     runs-on: windows-2022
     timeout-minutes: 10

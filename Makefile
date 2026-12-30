@@ -83,6 +83,13 @@ build/routes: tests/routes.cpp $(ROUTE)/network.hpp
 
 include fyf.mk
 
+LUAU_SOURCE ?= ../luau
+.PHONY: test-luau
+test-luau: build/dtm build/libdtm.dylib build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml
+	mkdir -p build/fixtures-root/mods/hello
+	cp build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml build/fixtures-root/mods/hello/
+	bash tools/test-luau.sh "$(LUAU_SOURCE)"
+
 build/parity418: tests/parity418.cpp src/stats.hpp src/water.hpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) $< -o $@

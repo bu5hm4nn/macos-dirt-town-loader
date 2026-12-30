@@ -10,7 +10,7 @@ The base version follows [veilednet’s Windows loader](https://github.com/veile
 
 - Added native frame and tick pacing over 60 samples, with pause and site-change resets. Telemetry can show FPS and simulation rate. Extended Luau providers can register the same six fields as `loader.stats()`.
 - Added cooperative camera and cab-screen call chaining. Tests cover two hooks around the camera event, before/after cab events, return propagation and target rejection. The opt-in native bindings passed a live single-player dozer test with no ordering mismatches. This does not enable Windows code patches or establish TrackIR compatibility.
-- Added provider-backed water reads and volume edits, with queued depths, loading limits and single-player gating. Tested against a simulated grid. The bundled host has no extended Luau or water writer. No live water edits were performed.
+- Added provider-backed water reads and volume edits, with queued depths, loading limits and single-player gating. Tested the loader's actual callbacks from a sandboxed standalone Luau 0.751 VM on Apple Silicon against a simulated grid. The bundled host has no extended Luau or water writer. No live water edits were performed.
 - Added a manual GitHub Actions workflow and handoff guide for building Apple Silicon plugin ZIPs with checksums from a Windows developer’s repository.
 
 ## 4.1.7-rc.2 — macOS developer preview

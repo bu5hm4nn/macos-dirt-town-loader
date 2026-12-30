@@ -28,6 +28,17 @@ make macloader-source    # compiles host, bridge, Machine Info, telemetry and Mo
 
 Some `dtm:` errors in the first command are intentional rejection tests. Both commands must exit successfully. The second runs the plugins against real Dear ImGui draw data and synthetic game state. `make test-hud` is an optional additional visual test: it briefly activates a window and requires an unlocked desktop. `make` alone builds the standalone loader, **not** the host that supplies game events.
 
+### Optional: test extended Luau without the game
+
+With CMake installed, run these from the loader repo (clone once):
+
+```sh
+git clone --depth 1 --branch 0.751 https://github.com/luau-lang/luau.git ../luau
+make test-luau
+```
+
+This builds the pinned Apple Silicon Luau compiler and VM locally. Override `LUAU_SOURCE` for another clean checkout of the same revision. The test executable loads the real loader dylib, registers its callbacks with a sandboxed standalone VM, and runs `tests/check.luau` against a synthetic site. No Steam installation or save is used. **This does not enable Luau inside Dirt Town.**
+
 ## 3. Run in Steam
 
 ```sh
