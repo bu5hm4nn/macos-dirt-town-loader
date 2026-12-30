@@ -16,7 +16,8 @@ int mouseCount;
 uintptr_t local;
 uintptr_t list[3];
 bool gui;
-constexpr uintptr_t site = 72;
+alignas(16) unsigned char storage[0x15263]{};
+const uintptr_t site = reinterpret_cast<uintptr_t>(storage);
 struct Machine { uintptr_t unused; std::string name; };
 }
 int ml_site_age;
@@ -68,5 +69,10 @@ extern "C" void fixtureRun() {
     step(99); frame(); // bogus controlled handle
     step(list[2]); toggle(0); step(list[2]); frame(); toggle(1); frame();
     step(list[2]); ++ml_site_now; frame(); // site changed between phases
+    // Keep a valid machine even during each independent authority rejection.
+    for (auto offset : {0x15260,0x14b00,0x15262,0x14bd4}) {
+        storage[offset]=1; step(list[2]); storage[offset]=0;
+    }
+    step(list[0]); // local again, with no sticky stale decision
 }
 extern "C" int fixtureMouseCount() { return mouseCount; }

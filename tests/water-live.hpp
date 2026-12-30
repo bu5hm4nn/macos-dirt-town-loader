@@ -11,10 +11,7 @@ inline water_check::Pour pour;
 #endif
 inline bool localSite() {
     if (!activeSite || !pthread_main_np() || ml_game_build()!=0xCF5E3BC2u) return false;
-    auto s=reinterpret_cast<const unsigned char*>(activeSite);
-    int32_t player=-1;
-    std::memcpy(&player,s+0x14bd4,sizeof player);
-    return player==0 && !s[0x15260] && !s[0x14b00] && !s[0x15262];
+    return dtm::localSession(activeSite);
 }
 #ifdef DTM_WATER_MENU
 }

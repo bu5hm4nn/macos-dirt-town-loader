@@ -27,6 +27,18 @@ static void tick(uintptr_t site) {
     double xyz[3]{};
     assert(!api->MachineName(99,name,sizeof name));
     uintptr_t machine = api->Controlled(site);
+    int player=99;
+    int online=api->Session(&player);
+    assert(online==api->Session(nullptr));
+    assert(api->Simulator(site+1,machine)==-1 && api->Simulator(site,99)==-2 && api->Simulator(site,0)==-2);
+    if (!machine) assert(online==1 && player==-1);
+    else if (online) {
+        assert(player==-1 && api->Simulator(site,machine)==-1);
+        api->Log("hello","unknown simulator");
+    } else {
+        assert(!player && api->Simulator(site,machine)==0);
+        api->Log("hello","local simulator");
+    }
     DTMVehicle active = 0;
     if (!machine) { assert(!f->Controlled(site,&active) && !api->PlayerPos(site,xyz)); api->Log("hello","no machine"); return; }
     assert(api->PlayerPos(site,xyz));
@@ -47,6 +59,10 @@ static void frame(uintptr_t site) {
     DTMPoint p{12,34,56}; double xy[2]{};
     if (site) assert(DTMFleetBind()->Project(site,&p,xy) && xy[0] == 12 && xy[1] == 56);
     else assert(!DTMFleetBind()->Project(site,&p,xy));
+    int player=7;
+    auto m=api->Controlled(site);
+    if (m) assert(!api->Session(&player) && player==0 && api->Simulator(site,m)==0);
+    else assert(api->Session(&player) && player==-1);
     api->Log("hello",site ? "fresh frame" : "frame without site");
 }
 BOOL WINAPI DllMain(HINSTANCE, DWORD why, LPVOID) {

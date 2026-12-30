@@ -1,0 +1,6 @@
+name = "Session and simulator check"
+version = "0.1.0"
+loader = "4.1.8"
+game = ["8bc760ee0dcf"]
+needs = ["session_check.dll"]
+events = ["tick", "frame"]

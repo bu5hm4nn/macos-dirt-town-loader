@@ -8,6 +8,7 @@ The base version follows [veilednet’s Windows loader](https://github.com/veile
 
 **Requires:** the same public Mac build `8bc760ee0dcf`. Verified that all three upstream SDK headers, Hello source and manifest, and MIT license are identical to the 4.1.8 Git blobs. MLApi stays at v5.
 
+- Added callback-scoped offline `Session` and `Simulator` on the verified native build. Tested the local menu simulation live, plus non-members, stale scope and authority refusals in fixtures. No multiplayer owner inference.
 - Added opt-in native plugin hot reload with the Windows developer flags, `MLUnload`, subscription cleanup and settings persistence. Two live main-menu replacements passed. Tests cover attach/detach order, disabled modes, invalid replacements, hook pinning and retaining old Luau closures with a cooperative provider. This does not reload running scripts or loader packages.
 - Added native frame and tick pacing over 60 samples, with pause and site-change resets. Telemetry can show FPS and simulation rate. Extended Luau providers can register the same six fields as `loader.stats()`.
 - Added cooperative camera and cab-screen call chaining. Tests cover two hooks around the camera event, before/after cab events, return propagation and target rejection. The opt-in native bindings passed a live single-player dozer test with no ordering mismatches. This does not enable Windows code patches or establish TrackIR compatibility.

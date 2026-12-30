@@ -2,6 +2,7 @@
 // translation unit speaks its ABI. Plugins still bind the standard MLApi v5.
 #include "adapter.h"
 #include "services.hpp"
+#include "session.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -101,6 +102,18 @@ uintptr_t controlled(uintptr_t site) {
     if (!current.accepts(site)) return 0;
     auto m = ml_controlled(site);
     return current.contains(m) ? m : 0;
+}
+// As on Windows, offline simulation belongs to player zero. Outside a
+// fresh callback, including frames without a step, never guess authority.
+int session(int* player) {
+    bool local=current.site && enabled && controlled(current.site) && dtm::localSession(current.site);
+    if (player) *player=local ? 0 : -1;
+    return local ? 0 : 1;
+}
+int simulator(uintptr_t site,uintptr_t machine) {
+    if (!current.accepts(site)) return -1;
+    if (!current.contains(machine)) return -2;
+    return session(nullptr)==0 ? 0 : -1;
 }
 int position(uintptr_t site, double* out) {
     auto m = controlled(site);
@@ -243,6 +256,8 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
         a.playerPos = position;
         a.controlled = controlled;
         a.machineName = machineName;
+        a.session = session;
+        a.simulator = simulator;
         a.freeMouse = freeMouse;
         a.fleet = fleetApi();
 #ifdef DTM_LUAU_PROBE
