@@ -1,0 +1,9 @@
+# Keep pristine upstream files byte-identical across checkouts.
+upstream/DirtTownModLoader/** -text
+upstream/veilednet.* text eol=lf
+upstream/LICENSE text eol=lf
+upstream/modloader.h text eol=lf
+upstream/imconfig_game.h text eol=lf
+upstream/paper.h text eol=lf
+upstream/hello.cpp text eol=lf
+upstream/mod.toml text eol=lf

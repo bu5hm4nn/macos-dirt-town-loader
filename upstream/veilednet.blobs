@@ -1,0 +1,13 @@
+a0308591f08d7f02f5245892968e14ea793f7583  LICENSE
+6e09833d7a6bdbc2a230c439fbcc3ff8021502de  sdk/modloader.h
+793ded321d6e56119392bb77e8f54ba9dd258408  src/kit.h
+afd9667fc8f01fe23ba3016870d14f59f9680425  src/kit_bring.h
+80411c16dca9412273182c34e9d88108fbb18ae2  src/kit_catalog.h
+6d0c74b49bf751c566170315b558c9922ca206e0  src/kit_light.cpp
+f8f0c59155af9cc748111387d2316031badd25bb  src/kit_light.h
+b88f6d78eb08ebf741f468a5feaeadc0aade4379  src/kit_spawner.cpp
+dbac54e157da29130d691a8c82ca8d2d09ff1a28  src/ml_api.cpp
+c52eec745e9a82229a0fabe5e723e0ded7b6bedb  src/ml_api.h
+a91b1f8448529f2f4ae154e58976af92ecd96376  src/mod_config.cpp
+60dea53274ecfa51299220ebbe1b0544f915b5f8  src/mod_config.h
+af5a4dcf75e52d5c63dc2d6ff473cc90b029ecee  tests/catalog.cpp
