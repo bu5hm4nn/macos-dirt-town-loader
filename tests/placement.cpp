@@ -47,13 +47,15 @@ float ml_disp_h=900;
 static int key;
 static unsigned freed,submissions;
 static uint64_t queued;
-static bool queuedOrder,queuedReturn;
+static bool queuedOrder;
+static uint64_t queuedReturn=0;
+static int expectedSlot=2;
 void ml_free_mouse() { ++freed; }
 extern "C" int DTMMenuInputV1(int) { int value=key; key=0; return value; }
 int DTMWorldRequest(int action,uint64_t generation,uint64_t id,const char* name) {
     if (action==DTM_SEND_BACK) {
-        assert(id==3 && !strcmp(name,"dozer") && placement::provider()->canChange(id));
-        queuedReturn=true; return 1;
+        assert(id==uint64_t(expectedSlot)+1 && !strcmp(name,"dozer") && placement::provider()->canChange(id));
+        queuedReturn=id; return 1;
     }
     if (action==DTM_DELIVER) {
         assert(!id && generation==placement::current.generation && !strcmp(name,"dozer"));
@@ -75,7 +77,7 @@ static void panelTest() {
     auto step=[] {flush(ml_site_now,[]{menuStep([]{
         if (queued) {bring(queued); queued=0;}
         if (queuedOrder) {queuedOrder=false; assert(provider()->deliver("dozer"));}
-        if (queuedReturn) {queuedReturn=false; assert(provider()->sendBack(3));}
+        if (queuedReturn) {auto id=queuedReturn; queuedReturn=0; assert(provider()->sendBack(id));}
     });});};
     auto relocate=[&]{frame(109); frame(123); step();};
     relocate(); assert(frame(0)>0 && panel.rows.size()==1 && panel.open && freed==3);
@@ -138,11 +140,30 @@ static void panelTest() {
     assert(panel.shop.reviewing() && orders==before);
     panel.shop.reviewed-=1; frame(16); step(); step();
     assert(!panel.open && orders==before+1 && !queuedOrder);
-    frame(109); step(); frame(124); step(); frame(124); step(); frame(36); step();
-    assert(panel.shop.returning() && panel.shop.slot==2 && !returns);
+    frame(109); step(); frame(124); step(); frame(124); step();
+    assert(panel.shop.returning() && panel.shop.rows.size()==1 && panel.shop.rows.front().id=="dozer");
+    frame(36); step();
+    assert(panel.shop.slot==2 && !returns);
     panel.shop.reviewed-=1; owner=false; frame(16); step(); assert(!returns);
     owner=true; frame(36); step(); panel.shop.reviewed-=1; frame(16); step(); step();
     assert(!panel.open && returns==1 && orders==before+1);
+    // Duplicate model, different raw slot, name and distance. Select the
+    // farther one. A reused slot must not redirect to the remaining copy.
+    Machine duplicate{0,"delivered_dozer_2"}; machines[1]=uintptr_t(&duplicate);
+    frame(109); step(); frame(124); step(); frame(124); step(); frame(0);
+    const auto& listed=panel.shop.rows;
+    assert(listed.size()==2 && listed[0].slot==1 && listed[1].slot==2);
+    assert(listed[0].instance==duplicate.name && listed[1].instance==vehicle.name);
+    assert(listed[0].distance==5 && listed[1].distance==35);
+    frame(125); frame(36); step(); assert(panel.shop.slot==2);
+    vehicle.name="delivered_dozer_3"; panel.shop.reviewed-=1; frame(16); step();
+    assert(returns==1 && !queuedReturn && !panel.shop.reviewing());
+    panel.shop.refreshAt=0; step(); assert(listed[1].instance==vehicle.name);
+    frame(126); frame(36); step(); assert(panel.shop.slot==1);
+    expectedSlot=1; panel.shop.reviewed-=1; frame(16); step();
+    assert(!panel.open && returns==2 && orders==before+1);
+    machines[1]=0; vehicle.name="dozer";
+    puts("PASS: Send back lists only spawned owned instances; selected slot survives duplicates and rejects replacements");
     ImGui::DestroyContext(ctx);
     puts("PASS: station tab keyboard review, preview does not order, back and placement navigation");
     puts("PASS: in-game ImGui draw, single-click placement, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
@@ -161,9 +182,8 @@ static station::Source stationFixture() {
     src.rowOf=[](uintptr_t,size_t)->const std::string* {return &ownedName;};
     src.owned=[](uintptr_t,size_t){return owner;};
     src.station=[](uintptr_t,const double*,uintptr_t){return uintptr_t(1);};
-    src.findMine=[](uintptr_t,int,const std::string& id){return id==ownedName?2:-1;};
     src.sendCheck=[](uintptr_t,int,int)->const char* {return refused ? "in use" : nullptr;};
-    src.send=[](uintptr_t,int slot,std::string*){assert(slot==2); ++returns; return slot;};
+    src.send=[](uintptr_t,int slot,std::string*){assert(slot==1 || slot==2); ++returns; return slot;};
     src.nearby=[](uintptr_t,size_t slot,size_t ref,float* x,float* z,float* yaw)->const char* {
         assert(slot==1 && ref==0); *x=55; *z=51; *yaw=1; return clear?nullptr:"blocked";
     };

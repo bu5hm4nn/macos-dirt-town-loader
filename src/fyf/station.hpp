@@ -24,7 +24,6 @@ struct Source {
     bool (*owned)(uintptr_t,size_t)=nullptr;
     const char* (*nearby)(uintptr_t,size_t,size_t,float*,float*,float*)=nullptr;
     uintptr_t (*station)(uintptr_t,const double*,uintptr_t)=nullptr;
-    int (*findMine)(uintptr_t,int,const std::string&)=nullptr;
     const char* (*sendCheck)(uintptr_t,int,int)=nullptr;
     int (*send)(uintptr_t,int,std::string*)=nullptr;
 };

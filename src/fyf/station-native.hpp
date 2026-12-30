@@ -51,10 +51,8 @@ inline Source resolve() {
             };
             if (match(0x90933c,784,"aa0893f3bae7db0d503237e9cf23659e90806dbf973d96b8a04a411fad902d97"))
                 s.nearby=reinterpret_cast<decltype(s.nearby)>(base+0x90933c);
-            if (match(0x8e8448,80,"02fe6d5ec359b0d8a15a9da9eb2d0e6ca96ab76c364a8fc30a09b2341b41df5a") &&
-                match(0xb0eee8,64,"e41f6ae5bdc9242b381c69d985c0cb11dd18869e1b6e92d590e1ce33b20e884f") &&
+            if (match(0xb0eee8,64,"e41f6ae5bdc9242b381c69d985c0cb11dd18869e1b6e92d590e1ce33b20e884f") &&
                 match(0xb0f7f8,100,"238aa460c304f3f9ba41d8257f6890bde971c150993e7ff6ff065b318f6c9d6d")) {
-                s.findMine=reinterpret_cast<decltype(s.findMine)>(base+0x8e8448);
                 s.sendCheck=reinterpret_cast<decltype(s.sendCheck)>(base+0xb0eee8);
                 s.send=reinterpret_cast<decltype(s.send)>(base+0xb0f7f8);
             }

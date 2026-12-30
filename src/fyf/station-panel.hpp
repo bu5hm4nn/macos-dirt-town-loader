@@ -7,7 +7,14 @@ struct StationPage {
     enum class Intent { none, review, confirm };
     Intent intent=Intent::none;
     station::Action action=station::Action::bring;
-    std::vector<station::Quote> rows;
+    struct Listing : station::Quote {
+        int slot=-1;
+        std::string instance;
+        double distance=NAN;
+        explicit Listing(const station::Quote& q):station::Quote(q) {}
+    };
+    std::vector<Listing> rows;
+    double refreshAt=0;
     station::Quote quote;
     std::string status,instance;
     unsigned selected=0,epoch=0;
@@ -36,7 +43,7 @@ struct StationPage {
             return;
         }
         if (key==48) {category((group+1)%3);return;}
-        if (key==1 && stock && modded) {
+        if (!returning() && key==1 && stock && modded) {
             stockOpen[group]=!stockOpen[group]; selected=0; scroll=true; loaded=false; rows.clear(); return;
         }
         if (rows.empty()) return;
@@ -44,13 +51,49 @@ struct StationPage {
             selected=(selected+(key==126 ? rows.size()-1 : 1))%rows.size(); scroll=true;
         } else if (key==36 || key==76) { intent=Intent::review; clicked=time; }
     }
+    void roster(const std::vector<station::Quote>& all) {
+        auto& src=station::source;
+        if (!src.owned || !src.rowOf || !src.sendCheck || !src.send) {status="Send back unavailable on this build.";return;}
+        auto walker=current.walker();
+        size_t count=0;
+        auto list=ml_machines(current.site,&count);
+        if (!walker || !list || count>4096) {status="Machine list unavailable.";return;}
+        double p[3]{}; ml_pose(walker,p);
+        for (size_t i=0;i<count;++i) {
+            auto m=list[i];
+            if (!m || m==walker || ml_is_walker(m) || !src.owned(current.site,i)) continue;
+            const auto* id=src.rowOf(current.site,i);
+            if (!id || id->empty() || id->size()>128) continue;
+            auto item=std::find_if(all.begin(),all.end(),[&](const auto& r){return r.id==*id;});
+            if (item==all.end() || station::groupFor(*item,all,true)!=group) continue;
+            auto name=returnName(int(i),item->id);
+            if (name.empty()) continue;
+            double q[3]{}; ml_pose(m,q);
+            rows.emplace_back(*item);
+            auto& row=rows.back();
+            row.slot=int(i); row.instance=std::move(name);
+            row.distance=std::hypot(q[0]-p[0],q[2]-p[2]);
+        }
+        if (rows.empty() && status.empty()) status="No owned machines in this category on this site.";
+    }
     void refresh() {
         auto all=station::catalog(station::source);
+        int previous=selected<rows.size() ? rows[selected].slot : -1;
         rows.clear();
-        for (auto& row:all) if (station::groupFor(row,all,returning())==group) rows.push_back(row);
+        if (returning()) {
+            bool first=!loaded;
+            loaded=true; stock=modded=0;
+            if (status=="No owned machines in this category on this site.") status.clear();
+            roster(all);
+            selected=0;
+            for (unsigned i=0;i<rows.size();++i) if (rows[i].slot==previous) selected=i;
+            if (first) ml_log("DTM station: send back group=%d owned instances=%zu",group,rows.size());
+            return;
+        }
+        for (auto& row:all) if (station::groupFor(row,all,false)==group) rows.emplace_back(row);
         modded=std::count_if(rows.begin(),rows.end(),[](auto& r){return r.mod;});
         stock=rows.size()-modded;
-        if (modded && !stockOpen[group]) rows.resize(modded);
+        if (modded && !stockOpen[group]) rows.erase(rows.begin()+modded,rows.end());
         loaded=true;
         ml_log("DTM station: group=%d stock=%zu modded=%zu action=%d",group,stock,modded,int(action));
         if (rows.empty()) status="No station items in this category.";
@@ -61,7 +104,10 @@ struct StationPage {
         auto todo=intent; intent=Intent::none;
         bool fresh=current.generation==generation+1 && time-clicked<=.4;
         generation=current.generation;
-        if (!loaded && current.walker() && playing(&epoch)) refresh();
+        if (current.walker() && (!loaded || (returning() && !reviewing() && todo==Intent::none && time>=refreshAt))) {
+            if (!playing(&epoch)) { rows.clear(); status="Cannot confirm single-player gameplay."; return false; }
+            refresh(); refreshAt=time+.5;
+        }
         if (todo==Intent::none) return false;
         unsigned liveEpoch=0;
         if (!fresh || selected>=rows.size() || !current.walker() || !playing(&liveEpoch) || liveEpoch!=epoch) {
@@ -72,15 +118,11 @@ struct StationPage {
             status.clear(); instance.clear(); slot=-1;
             if (returning()) {
                 quote=row;
-                slot=returnSlot(row.id);
-                if (slot<0) quote.reason="No matching machine confirmed as yours on this site.";
+                slot=row.slot; instance=row.instance;
+                if (instance.empty() || returnName(slot,row.id)!=instance) quote.reason="This machine changed or is no longer yours.";
                 else if (auto refusal=station::source.sendCheck(current.site,0,slot)) {
                     quote.reason=station::text(refusal,220);
                     if (quote.reason.empty()) quote.reason="The station refused this return.";
-                } else {
-                    char name[201]{}; auto api=MLBind();
-                    if (api && api->MachineName && api->MachineName(current.at(uint64_t(slot)+1),name,sizeof name)>0) instance=name;
-                    if (instance.empty()) quote.reason="Machine identity unavailable.";
                 }
             } else {
                 quote=station::quote(station::source,current.site,row.id);
@@ -100,22 +142,20 @@ struct StationPage {
         }
         if (!canConfirm(time) || row.id!=quote.id) {quote={}; status="Review the selection again."; return false;}
         if (returning()) {
-            char name[201]{}; auto api=MLBind();
-            if (slot<0 || returnSlot(row.id)!=slot || !api || !api->MachineName ||
-                !api->MachineName(current.at(uint64_t(slot)+1),name,sizeof name) || instance!=name) {
+            if (slot!=row.slot || instance.empty() || instance!=row.instance || returnName(slot,row.id)!=instance) {
                 quote={}; status="Owned machine changed. Review again."; return false;
             }
         }
         auto request=reinterpret_cast<decltype(&DTMWorldRequest)>(dlsym(RTLD_DEFAULT,"DTMWorldRequest"));
         const auto* w=provider();
         offerings=station::catalog(station::source);
-        permit={quote,current.generation,action}; delivered=-1; orderStatus.clear(); returnTarget=slot;
+        permit={quote,current.generation,action}; delivered=-1; orderStatus.clear(); returnTarget=slot; returnInstance=instance;
         w->menuOpen(1);
         bool accepted=request && request(returning()?DTM_SEND_BACK:DTM_DELIVER,current.generation,
                                          returning()?uint64_t(slot)+1:0,quote.id.c_str());
         w->menuOpen(0);
         if (accepted) {flushWorld(); flushed=true;}
-        permit={}; quote={}; returnTarget=-1;
+        permit={}; quote={}; returnTarget=-1; returnInstance.clear();
         if (accepted && delivered>=0) return true;
         status=orderStatus.empty()?"Not confirmed. Check the station before retrying.":orderStatus;
         return false;
@@ -125,7 +165,7 @@ struct StationPage {
         if (reviewing()) {
             { Font f(fBold,19); ImGui::TextWrapped("%s",quote.title.c_str()); }
             { Font f(fMono,15);
-              if (returning()) ImGui::TextWrapped("%s",instance.empty()?quote.id.c_str():instance.c_str());
+              if (returning()) ImGui::TextWrapped("#%02d   %s",slot+1,instance.c_str());
               else ImGui::Text("%s   /   %d of 20 vehicles",quote.id.c_str(),quote.vehicles); }
             Rule();
             if (!quote.reason.empty()) {
@@ -155,13 +195,13 @@ struct StationPage {
             char label[80]; snprintf(label,sizeof label,"%s stock (%zu)  [S]",stockOpen[group]?"Hide":"Show",stock);
             if (Button(label,{ImGui::GetContentRegionAvail().x,0},false,12,24*scale)) input(1,time);
         }
-        { Font f(fLabel,15); ImGui::TextUnformatted(returning()?"Review the game's matching owned machine.":"Select an item to review a NEW order and its fee."); }
+        { Font f(fLabel,15); ImGui::TextUnformatted(returning()?"Select an owned machine on this site to review its return.":"Select an item to review a NEW order and its fee."); }
         if (!status.empty()) { Font f(fBold,15); ImGui::TextWrapped("%s",status.c_str()); }
         if (rows.empty()) return;
         if (ImGui::BeginChild("##catalog",{0,260*scale},0,ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoBackground)) {
             for (unsigned i=0;i<rows.size();++i) {
                 const auto& row=rows[i];
-                ImGui::PushID(int(i));
+                ImGui::PushID(returning()?row.slot:int(i));
                 auto pos=ImGui::GetCursorScreenPos();
                 float width=ImGui::GetContentRegionAvail().x;
                 if (ImGui::InvisibleButton("##quote",{width,39*scale}) && intent==Intent::none) {selected=i;input(36,time);}
@@ -171,9 +211,18 @@ struct StationPage {
                 if (hover) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 d->AddRectFilled(pos,{pos.x+width,pos.y+39*scale},i==selected?kInk:Col(kInk,hover?.18f:.055f));
                 auto color=i==selected?kPaperTop:kInk;
+                if (returning()) {
+                    char number[16],distance[32]="-- m";
+                    snprintf(number,sizeof number,"#%02d",row.slot+1);
+                    if (std::isfinite(row.distance)) snprintf(distance,sizeof distance,"%.0f m",row.distance);
+                    Font f(fMonoBold,14);
+                    d->AddText({pos.x+10*scale,pos.y+11*scale},color,number);
+                    d->AddText({pos.x+width-10*scale-ImGui::CalcTextSize(distance).x,pos.y+11*scale},color,distance);
+                } else {
+                    Font f(fMono,13); d->AddText({pos.x+width-67*scale,pos.y+12*scale},color,row.mod?"MOD":"STOCK");
+                }
                 { Font f(fBold,16); d->PushClipRect(pos,{pos.x+width-80*scale,pos.y+39*scale},true);
-                  d->AddText({pos.x+10*scale,pos.y+10*scale},color,row.title.c_str());d->PopClipRect(); }
-                { Font f(fMono,13); d->AddText({pos.x+width-67*scale,pos.y+12*scale},color,row.mod?"MOD":"STOCK"); }
+                  d->AddText({pos.x+(returning()?67:10)*scale,pos.y+10*scale},color,row.title.c_str());d->PopClipRect(); }
                 ImGui::PopID();
             }
             scroll=false;

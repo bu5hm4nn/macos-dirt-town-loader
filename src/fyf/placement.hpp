@@ -156,27 +156,34 @@ inline bool hasStation() {
     alignas(32) double p[4]{}; ml_pose(m,p);
     return std::isfinite(p[0]) && std::isfinite(p[2]) && station::source.station(current.site,p,0);
 }
-inline int returnSlot(const std::string& id) {
-    auto& source=station::source;
-    if (!current.walker() || !source.findMine || !source.sendCheck || !source.send) return -1;
-    int slot=source.findMine(current.site,0,id);
-    return ownedRow(slot,id) ? slot : -1;
+// Send back addresses a live instance, never the nearest copy of a class.
+// Keep the raw slot, station ID and full instance name through confirmation.
+inline std::string returnName(int slot,const std::string& id) {
+    if (!current.walker() || !ownedRow(slot,id)) return {};
+    auto api=MLBind();
+    char name[201]{};
+    if (!api || !api->MachineName) return {};
+    int length=api->MachineName(current.at(uint64_t(slot)+1),name,sizeof name);
+    return length>0 && length<int(sizeof name) && std::strlen(name)==size_t(length) ? name : "";
 }
 inline thread_local int returnTarget=-1;
+inline thread_local std::string returnInstance;
 inline bool returnAllowed(uint64_t id) {
     return permit.action==station::Action::sendBack && current.generation && permit.generation==current.generation &&
-        current.opened && returnTarget>=0 && id==uint64_t(returnTarget)+1 && current.walker() && ownedRow(returnTarget,permit.expected.id);
+        current.opened && returnTarget>=0 && id==uint64_t(returnTarget)+1 && !returnInstance.empty() &&
+        returnName(returnTarget,permit.expected.id)==returnInstance;
 }
 inline int sendBack(uint64_t id) {
     if (!current.closed || !returnAllowed(id) || !playing()) return 0;
     current.closed=false;
-    auto ticket=permit; permit={};
-    int slot=returnSlot(ticket.expected.id);
-    if (slot<0 || slot!=returnTarget) {orderStatus="Owned machine changed. Review again.";return 0;}
+    const int slot=returnTarget;
+    const auto instance=returnInstance;
+    permit={}; returnTarget=-1; returnInstance.clear();
     auto& src=station::source;
+    if (!src.sendCheck || !src.send) return 0;
     if (auto refusal=src.sendCheck(current.site,0,slot)) {orderStatus=station::text(refusal,220);return 0;}
     int result=src.send(current.site,slot,&orderStatus);
-    ml_log("DTM station: send back %s slot=%d result=%d",ticket.expected.id.c_str(),slot,result);
+    ml_log("DTM station: send back %s slot=%d result=%d",instance.c_str(),slot,result);
     delivered=result;
     return result>=0;
 }
@@ -273,7 +280,7 @@ inline void flush(uintptr_t site,void(*fn)()) {
     observe();
     observeOrder();
     fn();
-    permit={}; offerings.clear(); returnTarget=-1;
+    permit={}; offerings.clear(); returnTarget=-1; returnInstance.clear();
     current={};
 }
 }
