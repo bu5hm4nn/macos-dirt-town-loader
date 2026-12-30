@@ -8,6 +8,7 @@ The base version follows [veilednet’s Windows loader](https://github.com/veile
 
 **Requires:** the same public Mac build `8bc760ee0dcf`. Verified that all three upstream SDK headers, Hello source and manifest, and MIT license are identical to the 4.1.8 Git blobs. MLApi stays at v5.
 
+- Added opt-in `ML_DRAW_ITEM` on the verified build. Live menu testing confirmed delivery; fixtures cover ordering, forwarding and partial setup. The five events activated by the two Windows reference source trees now have native sources. Four other SDK events remain dispatcher-only.
 - Added callback-scoped offline `Session` and `Simulator` on the verified native build. Verified the menu and Flower Hill live (walker → dozer → walker → hauler → walker). Across 6,000 ticks and 8,992 frames, all 3,052 frames without a fresh site withheld authority, with zero mismatches overall. Fixtures also cover non-members and authority refusals. No multiplayer owner inference.
 - Added opt-in native plugin hot reload with the Windows developer flags, `MLUnload`, subscription cleanup and settings persistence. Two live main-menu replacements passed. Tests cover attach/detach order, disabled modes, invalid replacements, hook pinning and retaining old Luau closures with a cooperative provider. This does not reload running scripts or loader packages.
 - Added native frame and tick pacing over 60 samples, with pause and site-change resets. Telemetry can show FPS and simulation rate. Extended Luau providers can register the same six fields as `loader.stats()`.

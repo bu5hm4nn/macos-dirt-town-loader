@@ -22,9 +22,10 @@ See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release compar
 | Vehicle and HUD | Live `Controlled`, `MachineName`, `PlayerPos`, keyboard shortcuts, paper cards, toasts, game fonts and ImGui. [Telemetry](examples/telemetry/telemetry.cpp) also uses optional read-only [Fleet queries](docs/fleet.md). |
 | Configuration | `Setting`, `SetSetting`, `KeyName`, `KeyHeld`, `KeyPressed`, per-mod INIs and explicit dependency ordering. [DrRak72’s Mod Settings](upstream/mod-settings/PROVENANCE.md) opened and changed a binding in-game using its original sources and a private compatibility shim. |
 | Timing | Native [DTMBindStatsV1](include/dtm_stats.h) reports frame and tick pacing; optional Telemetry shows both rates. |
+| Draw items | Opt-in `ML_DRAW_ITEM` (`draw_item`) observed in the native menu simulation. See [event availability](docs/macloader.md#event-availability-versus-the-windows-sdk). |
 | Camera and cab | Live `ML_CAMERA` and paired `ML_CAB_SCREEN` events on the pinned build. Declare `camera` or `cab_screen` to opt in. Native shared calls tested with pass-through wrappers. |
 | [Developer hot reload](docs/SDK.md#developer-hot-reload) | Two live dylib swaps at the main menu, including `MLUnload`, settings persistence and an unchanged Windows Hello example. Disabled by default. Hooks require restart. |
-| Provider-only features | Five remaining events and Luau registration lifetimes have fixture coverage. [Water tools](docs/macloader.md#water-tools-for-developers-opt-in-not-packaged) were verified on Flower Hill using a separate diagnostic VM, not the packaged runtime. |
+| Provider-only features | Four remaining SDK events and Luau registration lifetimes have fixture coverage. [Water tools](docs/macloader.md#water-tools-for-developers-opt-in-not-packaged) were verified on Flower Hill using a separate diagnostic VM, not the packaged runtime. |
 | Not available in the runtime | Windows `HookCall`, arbitrary Win32 calls, F10 spawner, extended Luau, multiplayer authority, data overrides and vehicle control. |
 
 Native plugins run with your account's permissions. Load only code you trust. This project is unofficial and is not affiliated with the game’s publisher.

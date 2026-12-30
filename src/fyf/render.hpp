@@ -34,7 +34,10 @@ __attribute__((noinline)) inline void gameCab(uint8_t* screen,void* renderer,voi
         fn = reinterpret_cast<DTMCabDraw>(events->sharedHead(ML_CAB_SCREEN));
     fn(screen,renderer,site);
 }
-inline void configure(DTMEngineAdapter& a,bool wantCamera,bool wantCab) {
+}
+#include "draw.hpp"
+namespace render {
+inline void configure(DTMEngineAdapter& a,bool wantCamera,bool wantCab,bool wantItem) {
     if (ml_game_build() != 0xCF5E3BC2u || a.executableUUID != std::string("CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB")) return;
     for (uint32_t i=0; i<_dyld_image_count(); ++i) {
         auto h = _dyld_get_image_header(i);
@@ -45,7 +48,9 @@ inline void configure(DTMEngineAdapter& a,bool wantCamera,bool wantCab) {
     if (!image) return;
     unsigned long size = 0;
     auto text = getsectiondata(reinterpret_cast<const mach_header_64*>(image),"__TEXT","__text",&size);
-    if (!text || uintptr_t(text) > image+DTM_MAC_CAMERA_TARGET || uintptr_t(text)+size < image+DTM_MAC_CAB_TARGET+16) return;
+    if (!text) return;
+    if (wantItem) items::configure(a,image,uintptr_t(text),uintptr_t(text)+size);
+    if ((!wantCamera && !wantCab) || uintptr_t(text) > image+DTM_MAC_CAMERA_TARGET || uintptr_t(text)+size < image+DTM_MAC_CAB_TARGET+16) return;
     // The pinned drawing routines use the same four non-PC-relative register saves.
     constexpr uint32_t entry[] = {0x6db63bef,0x6d0133ed,0x6d022beb,0x6d0323e9};
     auto match = [&](uint32_t at, uint32_t target) {

@@ -10,7 +10,7 @@ macloader-source: all macloader-bridge
 
 check-macloader-source:
 	./build/dtm-source --check --macloader "$(CURDIR)/build/source-host/libdtmodloader.dylib" --root "$(CURDIR)/build" --windows-manifest machine_info rak_modsettings
-FYF_HEADERS := include/adapter.h include/world.h $(HEADERS) src/fyf/services.hpp src/fyf/session.hpp
+FYF_HEADERS := include/adapter.h include/world.h $(HEADERS) src/fyf/services.hpp src/fyf/session.hpp src/fyf/draw.hpp
 FYF_FLAGS := $(FLAGS) -dynamiclib -fvisibility=hidden -undefined dynamic_lookup
 FYF_TEST := build/fyf-tests
 .PHONY: macloader-bridge fyf-tests machine-info verify-macloader

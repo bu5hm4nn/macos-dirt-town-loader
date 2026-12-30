@@ -8,7 +8,13 @@ The supported configuration is built by `make macloader-source` ([instructions](
 - The host's private `macloader/mods/` must contain only `dtm_bridge/dtm_bridge.dylib`. The bridge opens the MLApi loader, which starts named plugins from the separate `mods/` folder. This makes `MLBind()` available without changing the Windows plugin sources. Do not combine with another host or launch wrapper.
 - `ML_TICK` follows the site step, including menu simulation. `ML_FRAME` runs in ImGui `EndFramePre`. The frame's site is `0` unless a matching fresh step was observed. Never retain a game object beyond the callback. [Mod Settings](../upstream/mod-settings/PROVENANCE.md) uses a private, UI-only identity adapter to bridge short rendering gaps.
 - The host's ImGui allocator and context are available only in the frame callback. The font helper resolves the three Roboto and two Courier Prime roles. A missing role falls back to the current font. `FreeMouse` combines per-mod requests; balance every request with a release.
-- The default provider does not implement F10, world mutation or Luau. `include/adapter.h`, `include/world.h` and the synthetic fixtures are **provider development** interfaces, not plugin capabilities. Five additional events have dispatcher tests only. Unknown simulator authority stays unknown. Do not use a dummy provider in Steam.
+- The default provider does not implement F10, world mutation or Luau. `include/adapter.h`, `include/world.h` and the synthetic fixtures are **provider development** interfaces, not plugin capabilities. Four additional events have dispatcher tests only. Unknown simulator authority stays unknown. Do not use a dummy provider in Steam.
+
+## Event availability versus the Windows SDK
+
+The Windows SDK names nine events. The [veilednet 4.1.8](https://github.com/veilednet/DirtTownModLoader/blob/74168ad315377d7d550027cfbc04e2166ef5eed4/src/kit.cpp) and [Community 4.0.12](https://github.com/Fabinext/DirtTownCommunityLoader/blob/v4.0.12/src/kit.cpp) source trees mark five available: `tick`, `frame`, `draw_item`, `camera`, `cab_screen`. The other four (`physics_step`, `machine_panel`, `trailer_item`, `trailer_mask`) have dispatchers but no activation in those sources. The native bridge refuses those subscriptions too. This is a source comparison, not a Windows binary test.
+
+`draw_item` is independent of camera and cab. The pinned Mac implementation checks the entire item-preparation routine before registering its three mutually exclusive paths with the host. A partial registration forwards the original calls without delivering events. The render diagnostic samples one transform per 1,024 callbacks and checks the axis and position components for finite values. This does not verify arbitrary writes or object layouts.
 
 ## 4.1.8 provider extensions
 

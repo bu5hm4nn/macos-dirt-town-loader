@@ -1,15 +1,29 @@
-// Diagnostic only. Forward all arguments, do not inspect or edit game objects.
+// Diagnostic only. Forward all arguments; sample the SDK's item transform
+// without dereferencing opaque game objects or editing draw data.
 #include "modloader.h"
 #include "dtm_render.h"
 #include "dtm_stats.h"
 #include <atomic>
+#include <cmath>
 #include <cstring>
 namespace {
 constexpr char id[] = "render_check";
 const MLApi* api;
 DTMReadStatsFn stats;
 void *cameraOriginal, *cabOriginal;
-std::atomic<unsigned> cameras{}, cabs{}, failures{};
+std::atomic<unsigned> cameras{}, cabs{}, failures{}, draws{}, samples{}, invalid{};
+void drawItem(uintptr_t object,uint8_t* item) {
+    if (draws.fetch_add(1,std::memory_order_relaxed)%1024) return;
+    if (!object || !item) { ++invalid; return; }
+    float axes[12]; double pos[3];
+    std::memcpy(axes,item,sizeof axes);
+    std::memcpy(pos,item+0x40,sizeof pos);
+    bool ok=true;
+    for (unsigned i=0;i<12;++i) if (i%4!=3 && !std::isfinite(axes[i])) ok=false;
+    for (double v:pos) if (!std::isfinite(v)) ok=false;
+    ++samples;
+    if (!ok) ++invalid;
+}
 thread_local uintptr_t expectedCamera;
 thread_local uint8_t* expectedScreen;
 thread_local int cameraStage, cabStage;
@@ -41,15 +55,16 @@ void frame(uintptr_t) {
     if (++frames != 60 && frames%300 != 0) return;
     DTMStatsV1 s{};
     if (stats) stats(&s);
-    api->Log(id,"frames=%u camera=%u cab_pairs=%u mismatches=%u fps=%.1f tick_rate=%.1f",frames,
-             cameras.load(),cabs.load(),failures.load(),s.fps,s.tick_rate);
+    api->Log(id,"frames=%u camera=%u cab_pairs=%u mismatches=%u draws=%u sampled=%u invalid=%u fps=%.1f tick_rate=%.1f",frames,
+             cameras.load(),cabs.load(),failures.load(),draws.load(),samples.load(),invalid.load(),s.fps,s.tick_rate);
 }
 }
 ML_MAC_INIT {
     api = MLBind();
     if (!api || api->version != 5 || std::strcmp(api->game_id,"8bc760ee0dcf")) return 0;
     stats = DTMBindStatsV1();
-    if (!api->Subscribe(id,ML_FRAME,(void*)frame) || !api->Subscribe(id,ML_CAMERA,(void*)cameraEvent) ||
+    if (!api->Subscribe(id,ML_DRAW_ITEM,(void*)drawItem) ||
+        !api->Subscribe(id,ML_FRAME,(void*)frame) || !api->Subscribe(id,ML_CAMERA,(void*)cameraEvent) ||
         !api->Subscribe(id,ML_CAB_SCREEN,(void*)cabEvent)) return 0;
     return api->HookCall(id,DTM_MAC_CAMERA_SITE,DTM_MAC_CAMERA_TARGET,(void*)camera,&cameraOriginal) &&
            api->HookCall(id,DTM_MAC_CAB_SITE,DTM_MAC_CAB_TARGET,(void*)cab,&cabOriginal);

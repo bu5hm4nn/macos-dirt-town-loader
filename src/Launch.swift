@@ -300,6 +300,7 @@ func launch() throws {
     let libraries = inherited.isEmpty ? bootstrap : inherited + ":" + bootstrap
     let events = Set(mods.flatMap(\.events))
     let render = (events.contains("camera") ? "C" : "") + (events.contains("cab_screen") ? "S" : "")
+        + (events.contains("draw_item") ? "D" : "")
     if checkOnly {
         let uuid = try nativeUUID(game)
         let mode = macloader != nil ? "macloader" : (adapter != nil ? "adapter" : "standalone")

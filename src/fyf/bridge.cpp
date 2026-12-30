@@ -266,7 +266,7 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
         a.start = attach;
 #ifdef DTM_RENDER_BINDINGS
         const char* request = std::getenv("DTM_RENDER_EVENTS");
-        if (request && *request) render::configure(a,std::strchr(request,'C'),std::strchr(request,'S'));
+        if (request && *request) render::configure(a,std::strchr(request,'C'),std::strchr(request,'S'),std::strchr(request,'D'));
         unsetenv("DTM_RENDER_EVENTS");
 #endif
         return a;
