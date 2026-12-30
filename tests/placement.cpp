@@ -123,10 +123,32 @@ static void panelTest() {
     frame(109); step(); frame(0);
     assert(panel.shopping && panel.shop.action==station::Action::bring && panel.shop.rows.size()==1);
     assert(panel.shop.rows.front().id=="jk_k8");
+    // Locate the upstream row by ImGui ID, not a hardcoded screen position.
+    frame(0);
+    ImGuiWindow* catalogWindow=nullptr;
+    for (auto window:ctx->Windows) if (window->Active && strstr(window->Name,"##rows")) catalogWindow=window;
+    assert(catalogWindow && !panel.shop.snapshot.empty());
+    const auto rowID=catalogWindow->GetID(static_cast<const void*>(&panel.shop.snapshot.front()));
+    const auto targetID=ImHashStr("##review",0,rowID);
+    const auto bounds=catalogWindow->InnerRect;
+    for (float y=bounds.Min.y+3; y<bounds.Max.y && ctx->HoveredId!=targetID; y+=6) {
+        io.AddMousePosEvent(bounds.Min.x+65,y); frame(0);
+    }
+    assert(ctx->HoveredId==targetID);
+    auto oldOrders=orders;
+    io.AddMouseButtonEvent(0,true); frame(0); step(); assert(!panel.shop.reviewing());
+    io.AddMouseButtonEvent(0,false); frame(0); step();
+    assert(panel.shop.quote.id=="jk_k8" && orders==oldOrders);
+    frame(53); step(); assert(!panel.shop.reviewing());
     frame(1); step(); assert(panel.shop.rows.size()==2 && panel.shop.rows.back().id=="dozer");
     station::source.stockCount=4096;
-    frame(48); step(); assert(panel.shop.rows.size()==1 && panel.shop.rows[0].kind==1);
-    frame(48); step(); assert(panel.shop.rows.size()==1 && panel.shop.rows[0].kind==0x102);
+    auto sheet=ImGui::FindWindowByName("##dtspawner");
+    assert(sheet && sheet->Active && sheet->Size.x==500 && sheet->Size.y==640);
+    assert(panel.shop.vehicles==9 && panel.shop.fee==1234);
+    frame(48); step(); assert(panel.shop.stock==1 && panel.shop.rows.empty());
+    frame(1); step(); assert(panel.shop.rows.size()==1 && panel.shop.rows[0].kind==1);
+    frame(48); step(); assert(panel.shop.stock==1 && panel.shop.rows.empty());
+    frame(1); step(); assert(panel.shop.rows.size()==1 && panel.shop.rows[0].kind==0x102);
     frame(48); step(); frame(124); step(); frame(0);
     assert(panel.shop.action==station::Action::station && panel.shop.rows.size()==2 && !panel.shop.reviewing());
     frame(36); step(); frame(0);
@@ -165,7 +187,7 @@ static void panelTest() {
     machines[1]=0; vehicle.name="dozer";
     puts("PASS: Send back lists only spawned owned instances; selected slot survives duplicates and rejects replacements");
     ImGui::DestroyContext(ctx);
-    puts("PASS: station tab keyboard review, preview does not order, back and placement navigation");
+    puts("PASS: upstream F10 Sheet, stock folds, category switching, fee snapshot, review and confirmation");
     puts("PASS: in-game ImGui draw, single-click placement, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
 }
 #endif

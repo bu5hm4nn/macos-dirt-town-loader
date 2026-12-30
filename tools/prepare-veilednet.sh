@@ -69,6 +69,13 @@ patch -s -F 0 -o "$work/mod_config.cpp" "$base/src/mod_config.cpp" < platform/ma
     definition mod_config.cpp 'void ReadOptions(' "$work/mod_config.cpp"
 } > "$work/settings.inc"
 section kit_spawner.cpp 'const uint64_t kTabType[]' 'int g_tab =' > "$work/spawner-tabs.inc"
+patch -s -F 0 -o "$work/kit_spawner.cpp" "$base/src/kit_spawner.cpp" < platform/macos/patches/spawner.patch
+{
+    section kit_spawner.cpp 'ImFont *fBlack,' 'int g_tab ='
+    definition kit_spawner.cpp 'bool FoldBar('
+    definition kit_spawner.cpp 'void Style('
+} > "$work/spawner-style.inc"
+definition kit_spawner.cpp 'void Sheet(' "$work/kit_spawner.cpp" > "$work/spawner-sheet.inc"
 {
     section ml_api.cpp 'const char* const kNames[' 'bool g_wanted['
     section ml_api.cpp 'bool g_avail[' 'std::set<HMODULE> g_hookOwners'
@@ -78,7 +85,7 @@ section kit_spawner.cpp 'const uint64_t kTabType[]' 'int g_tab =' > "$work/spawn
     section ml_api.cpp 'void Frame(' 'int Cards('
     section ml_api.cpp 'bool DropModule(' 'const char* TakeToast('
 } > "$work/events.inc"
-for f in hotkeys.inc settings.inc spawner-tabs.inc events.inc manifest.inc declare-settings.inc; do
+for f in hotkeys.inc settings.inc spawner-tabs.inc spawner-style.inc spawner-sheet.inc events.inc manifest.inc declare-settings.inc; do
     if ! cmp -s "$work/$f" "$out/$f"; then mv "$work/$f" "$out/$f"; fi
 done
 printf 'Verified veilednet %s (unaltered upstream source)\n' "$rev"

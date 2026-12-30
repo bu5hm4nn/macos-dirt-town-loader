@@ -2,6 +2,7 @@
 #include "placement.hpp"
 #include "placement-sheet.hpp"
 #include "station-panel.hpp"
+#include "../../platform/macos/spawner.hpp"
 #include <algorithm>
 #include <chrono>
 #include <vector>
@@ -23,8 +24,10 @@ struct Panel {
     void select(int next) {
         if (next==tab() || requested || shop.intent!=StationPage::Intent::none) return;
         int group=shop.group;
+        bool openGroups[3]; std::copy_n(shop.stockOpen,3,openGroups);
         shopping=next!=int(station::Action::relocate);
         shop={}; shop.action=station::Action(next); shop.group=group;
+        std::copy_n(openGroups,3,shop.stockOpen);
         rows.clear(); status.clear(); selected=0; scroll=true; refresh=!shopping; nextDistance=0;
     }
     void input(int key,double now) {
@@ -138,6 +141,12 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
     float scale=std::min({std::clamp(ml_disp_h/900.f,.8f,2.f),viewport->Size.x/560.f,viewport->Size.y/625.f});
     if (!(scale>0)) return;
     sheet::fonts(resolved ? &gui : nullptr,scale);
+    if (panel.shopping && !panel.shop.returning() && !panel.shop.reviewing()) {
+        int next=dtm::spawner::draw(panel.shop,time,scale);
+        if (next<0) {panel.input(109,time);poll(0);}
+        else panel.select(next);
+        return;
+    }
     ImGui::SetNextWindowPos(viewport->GetCenter(),ImGuiCond_Always,{.5f,.5f});
     ImGui::SetNextWindowSize({510*scale,0},ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{24*scale,19*scale});

@@ -1,0 +1,60 @@
+--- src/kit_spawner.cpp
++++ src/kit_spawner.cpp
+@@ -482,4 +482,1 @@
+-void Sheet(std::uintptr_t site) {
+-    static int lastSheetFrame = -2;
+-    if (g_light) g_catalog.Refresh(site, Log, ImGui::GetFrameCount() != lastSheetFrame + 1);
+-    lastSheetFrame = ImGui::GetFrameCount();
++void Sheet(bool site) {
+@@ -530,9 +527,8 @@
+-        static ULONGLONG at = 0; static std::uintptr_t of = 0; static char line[80] = "";
+-        if (site && (of != site || GetTickCount64() - at > 500)) {   // the game's count walks every machine: twice a second
++        char line[80] = "";
++        if (site) {
+             int n = 0, max = 0; double fee = 0;
+-            of = site; at = GetTickCount64();
+-            if (!kit::bring::Limit(site, &n, &max, &fee)) snprintf(line, sizeof line, "IN A SITE");
++            if (!Limit(&n, &max, &fee)) snprintf(line, sizeof line, "IN A SITE");
+             else if (n >= max) snprintf(line, sizeof line, "%d OF %d VEHICLES \xC2\xB7 SEND ONE BACK FIRST", n, max);
+             else if (fee > 0) snprintf(line, sizeof line, "%d OF %d VEHICLES \xC2\xB7 NEXT DELIVERY $%.0f", n, max, fee);
+             else snprintf(line, sizeof line, "%d OF %d VEHICLES \xC2\xB7 DELIVERY FREE", n, max);
+         }
+@@ -555,3 +551,3 @@
+         ImGui::Dummy(ImVec2(0, 2 * k));
+-        const char* opts[] = { "Bring to me", "At the station", "Send back", "Remove" };
++        const char* opts[] = { "Bring to me", "At the station", "Send back", "Relocate" };
+         const char* tips[] = { "Spawn it next to you (it is yours from then on). Yours is out: it comes to you; again: another one",
+@@ -562,7 +558,7 @@
+-        if (kit::bring::Several()) {
++        if (g_light) {
+             tips[0] = "Order one more and have it next to you, at the game's delivery price";
+             tips[1] = "Order one more and have it at the forward station, at the game's delivery price";
+-            tips[2] = "Send the nearest one of yours back";
+-            tips[3] = "Send the nearest one of yours back; with your last one the kind leaves the board";
++            tips[2] = "Choose an owned machine on this site to send back";
++            tips[3] = "Move an existing machine without ordering another";
+         }
+         float gap = 5 * k, total = 0;
+@@ -589,3 +585,4 @@
+     // the list
++    if (g_deliver != int(page.action) || g_tab != page.group) { ImGui::End(); return; }
+     float footer = 2 * ImGui::GetTextLineHeightWithSpacing() + 34 * k;
+     ImGui::Dummy(ImVec2(0, 2 * k));
+@@ -594,3 +591,3 @@
+         ImDrawList* cl = ImGui::GetWindowDrawList();
+-        auto inTab = [](const Row& r) { return OnSpawnerTab(r, g_tab, g_catalog.items, g_deliver>=2); };
++        auto inTab = [this](const Row& r) { return OnSpawnerTab(r, g_tab, g_catalog.items, g_deliver>=2); };
+         int mods = 0, stock = 0;
+@@ -615,3 +612,4 @@
+-                const char* btn = g_deliver == 2 ? "Send back" : g_deliver == 3 ? "Remove" : "Spawn"; float bw = ButtonW(btn, kCaps * 0.88f), bh = std::floor(24 * k);
++                const char* btn = "Review"; float bw = ButtonW(btn, kCaps * 0.88f), bh = std::floor(24 * k);
++                bool rowClick = DrawSelection(r, p, full, rh, bw);
+                 float right = p.x + full - bw;
+                 {
+@@ -650,4 +648,4 @@
+-                if (Button(btn, ImVec2(bw, 0), false, kCaps * 0.88f, bh) && site) {
+-                    if (g_deliver == 2) SendBack(site, r); else if (g_deliver == 3) Remove(site, r); else Order(site, r);
++                if ((Button(btn, ImVec2(bw, 0), false, kCaps * 0.88f, bh) || rowClick) && site) {
++                    Review(r);
+                 }
+                 if (off) ImGui::EndDisabled();

@@ -13,7 +13,7 @@ cp build/dtm-source build/libdtm.dylib "$base/"
 cp build/source-host/libdtmodloader.dylib "$base/source-host/"
 cp -R build/mods/telemetry "$base/mods/"
 xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -Wall -Wextra -Werror -O2 -dynamiclib \
-    -Iinclude -I"${FYF_REPO:-../follow-your-feet-macloader}/third_party/imgui" -fvisibility=hidden "${flags[@]}" -undefined dynamic_lookup \
+    -Iinclude -Ibuild/veilednet -I"${FYF_REPO:-../follow-your-feet-macloader}/third_party/imgui" -fvisibility=hidden "${flags[@]}" -undefined dynamic_lookup \
     -Wl,-exported_symbol,_ml_mod_start -Wl,-exported_symbol,_ml_mod_switched \
     -Wl,-exported_symbol,_DTMAdapterQuery src/fyf/bridge.cpp build/veilednet/catalog.o -o "$bridge.tmp"
 mv "$bridge.tmp" "$bridge"
