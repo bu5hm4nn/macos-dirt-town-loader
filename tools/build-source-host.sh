@@ -74,7 +74,8 @@ sh tests/check-host.sh "$lib" build/macloader/mods/dtm_bridge/dtm_bridge.dylib "
 printf 'enum SourceHost { static let sha256 = "%s" }\n' "$digest" > "$work/SourceHost.swift"
 cp src/Launch.swift "$work/main.swift"
 xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 -O -D DTM_SOURCE_HOST \
-    "$work/main.swift" "$work/SourceHost.swift" -o "$work/dtm-source"
+    "$work/main.swift" "$work/SourceHost.swift" -import-objc-header platform/macos/manifest.h \
+    build/veilednet/manifest.o -lc++ -o "$work/dtm-source"
 cp "$work/LICENSE" build/source-host/LICENSE
 cp "$work/third_party/imgui/LICENSE.txt" build/source-host/IMGUI-LICENSE.txt
 mkdir -p build/mods/{telemetry,rak_modsettings}

@@ -7,9 +7,9 @@ all: build/dtm build/libdtm.dylib machine-info
 
 include veilednet.mk
 
-build/dtm: src/Launch.swift
+build/dtm: src/Launch.swift $(MANIFEST_PORT)
 	mkdir -p $(@D)
-	$(SWIFTC) $< -o $@
+	$(SWIFTC) $< $(LAUNCH_PORT) -o $@
 
 build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/reload.hpp src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(KEY_PORT) $(EVENT_PORT) $(HEADERS)
 	mkdir -p $(@D)

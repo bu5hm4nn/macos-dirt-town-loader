@@ -6,6 +6,7 @@ afd9667fc8f01fe23ba3016870d14f59f9680425  src/kit_bring.h
 6d0c74b49bf751c566170315b558c9922ca206e0  src/kit_light.cpp
 f8f0c59155af9cc748111387d2316031badd25bb  src/kit_light.h
 b88f6d78eb08ebf741f468a5feaeadc0aade4379  src/kit_spawner.cpp
+ab023b026e38cc578e28e6605aa54161b2bd7352  src/manifest.cpp
 dbac54e157da29130d691a8c82ca8d2d09ff1a28  src/ml_api.cpp
 c52eec745e9a82229a0fabe5e723e0ded7b6bedb  src/ml_api.h
 a91b1f8448529f2f4ae154e58976af92ecd96376  src/mod_config.cpp

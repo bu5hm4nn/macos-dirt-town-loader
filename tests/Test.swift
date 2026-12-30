@@ -105,6 +105,42 @@ for invalid in [dependent.replacingOccurrences(of: "ROUTE_PREVIEW", with: "hello
 try original.write(to: manifest, atomically: true, encoding: .utf8)
 _ = try run(mod: "_parked", expected: 2)
 print("PASS: dependency ordering, required files, parked mods, typed defaults, INI generation and preservation")
+// Syntax not accepted by the former line-by-line JSON parser.
+let portable = """
+name = 'Portable #1'
+description = '''A multi-line
+literal with # and = inside.'''
+loader = '4.1.8'
+game = ['any',]
+needs = ['hello.dll', 'extras\\test.txt',]
+events = ['tick', # comment
+          'frame',]
+[[setting]]
+name = 'greeting'
+default = 'hello'
+[[setting]]
+name = 'Hex value'
+default = 0x2a
+help = "Unicode \\U0001F69A"
+[[setting]]
+name = 'Grouped number'
+default = 1_024
+"""
+try ("\u{feff}" + portable.replacingOccurrences(of:"\n",with:"\r\n")).write(to:manifest,atomically:true,encoding:.utf8)
+let parsed = try run(extra:["--windows-manifest"])
+check(parsed.contains("hello: initialized"),parsed)
+let typed = try String(contentsOf:ini,encoding:.utf8)
+check(typed.contains("Hex value = 42") && typed.contains("Grouped number = 1024") && typed.contains("Unicode 🚚"),"Upstream default conversion or TOML string parsing failed")
+for bad in ["[unknown]\n"+portable, "enabled = 1\n"+portable, "author = \"\\u0000\"\n"+portable,
+            portable.replacingOccurrences(of:"'hello.dll'",with:"['hello.dll']"),
+            portable.replacingOccurrences(of:"extras\\test.txt",with:"..\\unsafe"),
+            portable.replacingOccurrences(of:"'tick'",with:"true"),
+            portable.replacingOccurrences(of:"['any',]",with:"[]")] {
+    try bad.write(to:manifest,atomically:true,encoding:.utf8)
+    _ = try run(extra:["--windows-manifest"],expected:2)
+}
+try original.write(to:manifest,atomically:true,encoding:.utf8)
+print("PASS: veilednet TOML literals, multiline strings, Windows paths, CRLF, comments, Unicode and numeric settings")
 let steam = try run(extra: ["--steam-command", build.appendingPathComponent("host").path, "--probe", "two words"])
 check(steam.contains("hello: initialized"), steam)
 _ = try run(extra: ["--steam-command", build.appendingPathComponent("plain").path], expected: 2)

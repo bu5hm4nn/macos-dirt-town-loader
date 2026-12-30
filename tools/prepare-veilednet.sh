@@ -30,13 +30,20 @@ mkdir -p "$out"
 work=$(mktemp -d "$out/.prepare.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 section() {
-    LC_ALL=C awk -v begin="$2" -v end="$3" '
-        index($0,begin)==1 {starts++; active=1; print "#line " NR " \"" FILENAME "\""}
+    LC_ALL=C awk -v begin="$2" -v end="$3" -v original="$base/src/$1" '
+        index($0,begin)==1 {starts++; active=1; print "#line " NR " \"" original "\""}
         index($0,end)==1 {stops++; active=0}
         active {print; lines++}
         END {if (starts!=1 || stops!=1 || active || lines<2) exit 1}
-    ' "$base/src/$1" || { echo "Review source boundaries in $1: $2" >&2; exit 1; }
+    ' "${4:-$base/src/$1}" || { echo "Review source boundaries in $1: $2" >&2; exit 1; }
 }
+patch -s -F 0 -o "$work/manifest.cpp" "$base/src/manifest.cpp" < platform/macos/patches/manifest.patch
+{
+    section manifest.cpp 'std::string Lower(' 'bool ReadAll('
+    section manifest.cpp 'struct TVal {' '// ================================================================== data.pack' "$work/manifest.cpp"
+    section manifest.cpp 'bool Skipped(' 'const SpawnerReplacement* FindSpawnerReplacement(' "$work/manifest.cpp"
+} > "$work/manifest.inc"
+section manifest.cpp '            std::vector<cfg::Setting> st;' '            if (!st.empty()) cfg::Declare(' > "$work/declare-settings.inc"
 {
     section mod_config.cpp 'std::string Trim(' 'const FileDef* Def('
     section mod_config.cpp '// ---- keys' '// ---- the files'
@@ -52,7 +59,7 @@ section kit_spawner.cpp 'const uint64_t kTabType[]' 'int g_tab =' > "$work/spawn
     section ml_api.cpp 'void Frame(' 'int Cards('
     section ml_api.cpp 'bool DropModule(' 'const char* TakeToast('
 } > "$work/events.inc"
-for f in hotkeys.inc spawner-tabs.inc events.inc; do
+for f in hotkeys.inc spawner-tabs.inc events.inc manifest.inc declare-settings.inc; do
     if ! cmp -s "$work/$f" "$out/$f"; then mv "$work/$f" "$out/$f"; fi
 done
 printf 'Verified veilednet %s (unaltered upstream source)\n' "$rev"

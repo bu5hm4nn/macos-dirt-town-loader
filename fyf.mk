@@ -52,9 +52,9 @@ $(FYF_TEST)/hello.dylib: tests/fyf-plugin.cpp include/dtm_windows_entry.hpp $(HE
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -dynamiclib -include include/dtm_windows_entry.hpp $< -o $@
 
-$(FYF_TEST)/dtm: src/Launch.swift
+$(FYF_TEST)/dtm: src/Launch.swift $(MANIFEST_PORT)
 	mkdir -p $(@D)
-	$(SWIFTC) -D DTM_TEST_HOST $< -o $@
+	$(SWIFTC) -D DTM_TEST_HOST $< $(LAUNCH_PORT) -o $@
 
 build/render-bindings: tests/render-bindings.cpp bindings/macos/render.hpp include/dtm_render.h $(FYF_HEADERS) $(RENDER_PORT)
 	mkdir -p $(@D)

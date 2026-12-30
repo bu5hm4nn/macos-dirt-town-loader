@@ -1,0 +1,48 @@
+--- src/manifest.cpp
++++ src/manifest.cpp
+@@ -150,5 +150,6 @@
+             for (;;) {
+                 WsNl();
+                 if (C() == ']') { p++; return true; }
++                if (C() == '[') { Fail("nested array in manifest"); return false; }
+                 TVal e; if (!Value(e)) return false;
+                 v.a.push_back(std::move(e));
+@@ -204,5 +205,5 @@
+             } else if (C() == '[') {
+                 p++; std::string name; if (!Key(name)) break;
+                 if (C() != ']') { Fail("bad [table]"); break; }
+-                p++; ignored.clear(); cur = &ignored;   // plain tables: not used by mod.toml
++                Fail("unsupported [table]"); break;
+             } else {
+@@ -211,5 +212,6 @@
+                 p++; Ws();
+                 TVal v; if (!Value(v)) break;
++                if (cur->count(k)) { Fail("duplicate key"); break; }
+                 (*cur)[k] = std::move(v);
+             }
+             Ws();
+@@ -312,6 +314,3 @@
+-std::string Inspect(const fs::path& dir, Manifest& manifest) {
+-    auto& doc = manifests[dir];
+-    std::string text;
+-    if (!ReadAll(dir / "mod.toml", text)) return "cannot read mod.toml";
++std::string Inspect(Manifest& manifest, TDoc& doc, std::string text, std::vector<std::string>& needs) {
+     if (!ParseToml(std::move(text), doc)) return "invalid mod.toml " + doc.err;
+     if (auto v = Get(doc.root, "enabled"); v && (v->k != TVal::Bool || !v->b)) return "disabled or invalid enabled setting";
+@@ -319,5 +318,3 @@
+     manifest.minLoader = GetS(doc.root, "loader");
+-    std::error_code ec;
+-    auto root = fs::is_directory(dir / "override", ec) ? dir / "override" : dir;
+     for (auto key : {"game", "requires", "needs"}) {
+         const auto* v = Get(doc.root, key);
+@@ -333,9 +330,5 @@
+             else if (!strcmp(key, "requires")) manifest.dependencies.push_back(Lower(item.s));
+-            else {
+-                auto p = P(item.s);
+-                if (p.has_root_path() || std::find(p.begin(), p.end(), fs::path("..")) != p.end() ||
+-                    !fs::is_regular_file(root / p, ec)) return "missing required file " + item.s;
+-            }
++            else needs.push_back(item.s); // Swift checks paths and native library mapping before launch.
+         }
+     }
+     return {};

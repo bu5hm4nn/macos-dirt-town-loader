@@ -3,6 +3,8 @@ VEIL := upstream/DirtTownModLoader
 PORT := build/veilednet
 VEIL_INPUTS := upstream/veilednet.rev upstream/veilednet.blobs tools/prepare-veilednet.sh
 VEIL_FLAGS := $(FLAGS) -I$(PORT) -fvisibility=hidden -Werror
+MANIFEST_PORT := $(PORT)/manifest.o
+LAUNCH_PORT := -import-objc-header platform/macos/manifest.h $(MANIFEST_PORT) -lc++
 KEY_PORT := $(PORT)/keys.o
 EVENT_PORT := $(PORT)/events.o
 CATALOG_PORT := $(PORT)/catalog.o
@@ -11,6 +13,9 @@ RENDER_PORT := $(PORT)/kit_light.o $(PORT)/render.o
 .PHONY: verify-veilednet test-veilednet
 verify-veilednet:
 	bash tools/prepare-veilednet.sh $(if $(VEILEDNET_SOURCE),"$(VEILEDNET_SOURCE)")
+
+$(MANIFEST_PORT): platform/macos/manifest.mm platform/macos/manifest.h platform/macos/patches/manifest.patch $(VEIL)/src/manifest.cpp $(VEIL)/src/kit.h $(VEIL)/src/mod_config.h $(VEIL_INPUTS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -std=c++20 -mmacosx-version-min=13.0 -fobjc-arc -c $< -o $@
 
 $(EVENT_PORT): platform/macos/events.cpp src/events.hpp $(VEIL)/src/ml_api.cpp include/adapter.h $(HEADERS) $(VEIL_INPUTS) | verify-veilednet
 	$(CXX) $(VEIL_FLAGS) -c $< -o $@

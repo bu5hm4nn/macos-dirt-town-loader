@@ -29,95 +29,26 @@ struct Plan: Encodable {
     let overrides: [String:String]
 }
 
-// A deliberately small TOML profile. Never silently skip an unsupported directive.
+// veilednet owns TOML decoding. The Mac launcher owns binary selection,
+// filesystem checks, build policy and the bounded launch plan.
 func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> Plugin? {
-    var plugin = Plugin(id: id, path: binary.path)
-    var headers = Set<String>()
-    var settings = [[String: String]]()
-    var trailerSection = false
-    var enabled = true
-    let decoder = JSONDecoder()
-    var pending = ""
-    for (index, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
-        let error = LaunchError("\(id)/mod.toml:\(index+1): unsupported or invalid entry")
-        var quoted = false, escaped = false
-        var content = line.prefix { ch in
-            if escaped { escaped = false; return true }
-            if quoted && ch == "\\" { escaped = true }
-            else if ch == "\"" { quoted.toggle() }
-            return quoted || ch != "#"
-        }.trimmingCharacters(in: .whitespaces)
-        if quoted { throw error }
-        if content.isEmpty { continue }
-        if !pending.isEmpty {
-            content = pending + " " + content
-            pending = ""
-        }
-        if let split = content.firstIndex(of: "="), content[content.index(after: split)...].trimmingCharacters(in: .whitespaces).hasPrefix("["), !content.hasSuffix("]") {
-            pending = content
-            continue
-        }
-        if content == "[[setting]]" { trailerSection=false; settings.append([:]); continue }
-        if content == "[[spawner_trailer]]" { trailerSection=true; plugin.trailers.append([:]); continue }
-        guard !quoted, let eq = content.firstIndex(of: "=") else { throw error }
-        let key = content[..<eq].trimmingCharacters(in: .whitespaces)
-        let raw = content[content.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-        func decode<T: Decodable>(_ type: T.Type) throws -> T {
-            guard let result = try? decoder.decode(type, from: Data(raw.utf8)) else { throw error }
-            return result
-        }
-        if trailerSection {
-            let i=plugin.trailers.count-1
-            let value=try decode(String.self)
-            guard ["trailer","combination"].contains(key), plugin.trailers[i][key]==nil,
-                  !value.isEmpty, value.utf8.count<=128,
-                  value.range(of:"^[a-zA-Z0-9_.-]+$",options:.regularExpression) != nil,
-                  !value.contains(where: \.isNewline) else { throw error }
-            plugin.trailers[i][key]=value
-            continue
-        }
-        if !settings.isEmpty {
-            let i = settings.count - 1
-            guard ["name", "default", "help", "control", "options", "min", "max", "step"].contains(key), settings[i][key] == nil else { throw error }
-            if key == "options" {
-                _ = try decode([String].self)
-                settings[i][key] = raw
-            } else if ["default", "min", "max", "step"].contains(key), !raw.hasPrefix("\"") {
-                if raw == "true" || raw == "false" { settings[i][key] = raw }
-                else if let integer = Int64(raw) { settings[i][key] = String(integer) }
-                else if let number = Double(raw), number.isFinite {
-                    settings[i][key] = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), number)
-                } else { throw error }
-            } else { settings[i][key] = try decode(String.self) }
-            continue
-        }
-        guard headers.insert(key).inserted else { throw error }
-        switch key {
-        case "enabled": enabled = try decode(Bool.self)
-        case "events": plugin.events = try decode([String].self)
-        case "needs": plugin.needs = try decode([String].self)
-        case "requires": plugin.requires = try decode([String].self).map { $0.lowercased() }
-        case "game":
-            let list = raw.hasPrefix("[") ? try decode([String].self) : [try decode(String.self)]
-            guard !list.isEmpty else { throw error }
-            plugin.games = list.map { $0.lowercased() }
-        case "loader":
-            // Community Loader 4.0.12 accepts veilednet's numbering through 4.1.x.
-            let version = try decode(String.self)
-            let parts = version.split(separator: ".", omittingEmptySubsequences: false)
-            guard (2...3).contains(parts.count), parts.allSatisfy({ UInt($0) != nil }),
-                  let major = UInt(parts[0]), let minor = UInt(parts[1]),
-                  major < 4 || (major == 4 && minor <= 1) else {
-                throw LaunchError("\(id): unsupported loader requirement \(version) (expected up to 4.1.x)")
-            }
-        case "name", "description", "version", "author": _ = try decode(String.self)
-        default: throw error
+    let doc = DTMInspectManifest(text)
+    if let reason = doc["error"] as? String { throw LaunchError("\(id)/mod.toml: \(reason)") }
+    if doc["disabled"] as? Bool == true { return nil }
+    guard let events = doc["events"] as? [String], let needs = doc["needs"] as? [String],
+          let dependencies = doc["requires"] as? [String], let games = doc["games"] as? [String],
+          let version = doc["loader"] as? String, let settings = doc["settings"] as? [[String:String]],
+          let trailers = doc["trailers"] as? [[String:String]] else { throw LaunchError("\(id): invalid manifest result") }
+    var plugin = Plugin(id:id, path:binary.path, trailers:trailers, events:events, requires:dependencies, needs:needs, games:games)
+    if !version.isEmpty {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        guard (2...3).contains(parts.count), parts.allSatisfy({ UInt($0) != nil }),
+              let major = UInt(parts[0]), let minor = UInt(parts[1]),
+              major < 4 || (major == 4 && minor <= 1) else {
+            throw LaunchError("\(id): unsupported loader requirement \(version) (expected up to 4.1.x)")
         }
     }
-    guard pending.isEmpty else { throw LaunchError("\(id): unterminated array") }
-    guard enabled else { return nil }
-    guard plugin.trailers.allSatisfy({ $0["trailer"] != nil }) else { throw LaunchError("\(id): missing trailer id") }
-    guard windows || (plugin.needs.contains(binary.lastPathComponent) && headers.contains("game")) else { throw LaunchError("\(id): missing game or native library in needs") }
+    guard windows || (needs.contains(binary.lastPathComponent) && !games.isEmpty) else { throw LaunchError("\(id): missing game or native library in needs") }
     var declared = Set<String>()
     for row in settings {
         guard let key = row["name"], let value = row["default"], !key.isEmpty,
@@ -163,16 +94,16 @@ func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
                     throw LaunchError("\(mod.id): unsupported override path or too many entries")
                 }
                 if name.hasPrefix(".") { continue }
-                if !explicit && parts.isEmpty && ["mod.toml","readme.txt","readme.md","docs","loader","official","sites"].contains(name) { continue }
                 let info = try url.resourceValues(forKeys: [.isSymbolicLinkKey,.isDirectoryKey,.isRegularFileKey,.fileSizeKey])
                 guard info.isSymbolicLink != true else { throw LaunchError("\(mod.id): symlink in override tree") }
                 let path = parts + [name]
+                let rel = path.joined(separator:"/")
+                if !explicit && DTMSkipDataPath(rel + (info.isDirectory == true ? "/" : ""), parts.isEmpty) { continue }
                 if info.isDirectory == true { try collect(url,path); continue }
                 if ["dll","dylib","so","exe","zip"].contains(url.pathExtension.lowercased()) {
                     if explicit { throw LaunchError("\(mod.id): binaries and packages are not overrides") }
                     continue
                 }
-                let rel = path.joined(separator:"/")
                 guard info.isRegularFile == true, let size = info.fileSize, size > 0, size <= 256*1024*1024,
                       rel.utf8.count <= 512, names.insert(rel).inserted else {
                     throw LaunchError("\(mod.id): invalid or duplicate override \(rel)")
@@ -222,7 +153,7 @@ func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
         throw LaunchError("\(id): expected a regular manifest up to 1 MiB")
     }
     let contents = try String(contentsOf: file, encoding: .utf8)
-    guard var spec = try manifest(contents.hasPrefix("\u{feff}") ? String(contents.dropFirst()) : contents, id: id, binary: binary, windows: windows) else { return nil }
+    guard var spec = try manifest(contents, id:id, binary:binary, windows:windows) else { return nil }
     spec.dataOnly = windows && !fm.fileExists(atPath: binary.path) && spec.events.isEmpty && !spec.needs.contains(where: { $0.lowercased().hasSuffix(".dll") || $0.lowercased().hasSuffix(".dylib") })
     for need in spec.needs + (spec.dataOnly ? [] : [binary.lastPathComponent]) {
         let name = need.replacingOccurrences(of: "\\", with: "/")
