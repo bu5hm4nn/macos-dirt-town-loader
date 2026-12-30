@@ -17,6 +17,9 @@
 #ifdef DTM_RENDER_BINDINGS
 #include "render.hpp"
 #endif
+#ifdef DTM_PLACEMENT_TEST
+#include "placement.hpp"
+#endif
 #ifdef DTM_LUAU_PROBE
 #include "luau-probe.hpp"
 #endif
@@ -75,6 +78,9 @@ void dispatch(uintptr_t site, bool frame) {
         if (!mouseUsers.empty()) ml_free_mouse();
     } else if (site) {
         sink->tick(site);
+#ifdef DTM_PLACEMENT_TEST
+        placement::flush(site,sink->flushWorld);
+#endif
 #ifdef DTM_LUAU_PROBE
         auto m = ml_controlled(site);
         if (current.contains(m)) probe::sample(site,m);
@@ -262,6 +268,8 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
         a.fleet = fleetApi();
 #ifdef DTM_LUAU_PROBE
         a.world = probe::provider();
+#elif defined(DTM_PLACEMENT_TEST)
+        a.world = placement::provider();
 #endif
         a.start = attach;
 #ifdef DTM_RENDER_BINDINGS

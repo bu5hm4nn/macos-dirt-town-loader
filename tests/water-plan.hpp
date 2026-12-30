@@ -2,29 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
-#include <istream>
-#include <string>
+#include "../src/fyf/gameplay.hpp"
 namespace water_check {
-// Exclude the title-screen simulation without requiring a named save or a walker log.
-inline bool gameplay(std::istream& run) {
-    bool building=false, loaded=false, ready=false;
-    std::string line;
-    while (std::getline(run,line)) {
-        if (line.find("world build begins")!=line.npos) {
-            building=true; loaded=ready=false;
-        } else if (line.rfind("site '",0)==0 && line.find("' loaded in ")!=line.npos) {
-            loaded=building && line.rfind("site 'start' loaded in ",0)!=0;
-            ready=false;
-        } else if (line.find("world build ends")!=line.npos) {
-            ready=building && loaded; building=false;
-        } else if (line.rfind("net:",0)==0 || line.rfind("main menu:",0)==0 ||
-                   line.rfind("exit:",0)==0 || line.rfind("quit:",0)==0 ||
-                   (line.rfind("walker ",0)==0 && line.find(" player(s)")!=line.npos && line.find(", 1 player(s)")==line.npos)) {
-            building=ready=false;
-        }
-    }
-    return run.eof() && !run.bad() && ready;
-}
+using dtm::gameplay;
 struct Plan {
     struct Cell { unsigned x,z; double before; bool written=false; };
     std::vector<Cell> cells;

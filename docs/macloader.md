@@ -43,6 +43,12 @@ base="$PWD/build/water-menu"
 
 There is no map or save-slot allowlist. The diagnostic requires the verified game build, a valid terrain grid and local gameplay. It runs a fixed chunk in a private VM, not Workshop scripts. Live evidence so far is limited to Flower Hill. After a one-cell round trip and a 200 L addition, the menu recorded six 10,000 L additions and 14 removals using a 2 m radius. All 20 immediate readbacks agreed with the requested or locally available volume within tolerance. Other map sizes have fixture coverage only.
 
+## Existing-machine placement diagnostic (not packaged)
+
+`make placement-test` prepares `build/placement-test/`. Use the same launch command as Water tools with `base="$PWD/build/placement-test"`. Back up saves; placement can autosave. On foot in single player, face a clear, flat area, press F10 or Ctrl+Shift+F, and select an existing stock dozer, large loader or hauler → Bring to me. The experimental target is 12 metres ahead of the walker's heading, not the camera. Pick an idle, unattached machine. Terrain and nearby machine checks cannot rule out buildings, obstacles, cargo or attachments.
+
+The keyboard handler queues only a short-lived request. The menu and action run in a post-step scope, with single-player and site checks. The host's placement service is called at most once per menu. Next-step diagnostics log the distance from the target without retaining a machine pointer. This is a placement test, not a catalog, purchase, delivery, return or removal service.
+
 ## Test evidence
 
 On native game `8bc760ee0dcf`, live tests confirmed machine and walker transitions, the position HUD, vehicle telemetry, projected marker tracking, and applying a Machine Info shortcut from Mod Settings. The distance-based speed estimate uses elapsed wall time, not simulation velocity. Separate fixtures exercise the upstream Windows examples and the two SDK header sets. Neither those fixtures nor the Windows build job prove multiplayer or other game-build compatibility.

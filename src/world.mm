@@ -11,6 +11,9 @@
 namespace {
 const DTMWorldV1* host;
 const MLApi* api;
+bool showMenu();
+double menuDeadline=0;
+bool presenting=false;
 dtm::Water& water() { static dtm::Water service; return service; }
 int loaderStats(void* L) {
     auto& l = *host->luau;
@@ -114,7 +117,12 @@ int DTMWorldRequest(int action, uint64_t generation, uint64_t machine, const cha
 }
 
 void DTMWorldFlush(void) {
-    if (!host || !NSThread.isMainThread) return;
+    if (!host || !NSThread.isMainThread || presenting) return;
+    if (menuDeadline>0) {
+        bool fresh=menuDeadline>=dtm::nowMs();
+        menuDeadline=0;
+        if (fresh && NSApp.active && !showMenu()) api->Toast("No eligible machines. Stand on foot in single player.");
+    }
     water().update(host->generation(),dtm::nowMs());
     std::deque<Request> batch;
     batch.swap(pending());
@@ -182,9 +190,10 @@ bool showMenu() {
         if (sub.numberOfItems) [menu addItemWithTitle:@"Deliver" action:nil keyEquivalent:@""].submenu = sub;
     }
     if (!menu.numberOfItems) return false;
+    presenting=true;
     host->menuOpen(1);
     @try { [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil]; }
-    @finally { host->menuOpen(0); }
+    @finally { host->menuOpen(0); presenting=false; }
     return true;
 }
 }
@@ -227,9 +236,16 @@ void setupWorld(MLApi& table, const DTMWorldV1* w) {
     if (w->menuOpen && (w->bring || w->sendBack || w->deliver)) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent* event) {
-                if (!event.isARepeat && event.keyCode == 109 && NSApp.active &&
-                    !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
-                                             NSEventModifierFlagOption | NSEventModifierFlagControl)) && showMenu()) return nil;
+                auto flags=event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                                 NSEventModifierFlagOption | NSEventModifierFlagControl);
+                bool shortcut=(event.keyCode==109 && !flags) ||
+                    (event.keyCode==3 && flags==(NSEventModifierFlagControl | NSEventModifierFlagShift));
+                // The native provider borrows the site only inside a post-step
+                // flush. Queue the key edge, never a site or machine pointer.
+                if (!event.isARepeat && shortcut && NSApp.active && NSApp.keyWindow && !presenting) {
+                    menuDeadline=dtm::nowMs()+400;
+                    return nil;
+                }
                 return event;
             }];
         });

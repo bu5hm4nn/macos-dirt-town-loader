@@ -60,6 +60,16 @@ build/render-bindings: tests/render-bindings.cpp src/fyf/render.hpp include/dtm_
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) $< -o $@
 
-fyf-tests: macloader-bridge build/render-bindings build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
+build/placement-check: tests/placement.cpp src/fyf/placement.hpp src/fyf/gameplay.hpp $(FYF_HEADERS)
+	mkdir -p $(@D)
+	$(CXX) $(FLAGS) -Werror -Wl,-export_dynamic $< -o $@
+
+.PHONY: placement-test
+placement-test: macloader-source build/placement-check
+	./build/placement-check
+	bash tools/placement-test.sh
+
+fyf-tests: macloader-bridge build/placement-check build/render-bindings build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
 	./build/render-bindings
+	./build/placement-check
 	cp build/libdtm.dylib $(FYF_TEST)/
