@@ -23,7 +23,11 @@ if [[ ${2:-} == water-check || ${2:-} == pour-200 || ${2:-} == water-menu ]]; th
 fi
 vm="$PWD/build/luau-0.751"
 bridge="$base/macloader/mods/dtm_bridge/dtm_bridge.dylib"
-mkdir -p "$base"/{mods,source-host,macloader/mods/dtm_bridge}
+mkdir -p "$base"/{mods,source-host,macloader/mods/dtm_bridge,mod_configs}
+# This isolated diagnostic explicitly opts in. Never rewrite a user's INI.
+if [[ ! -e "$base/mod_configs/mod_loader.ini" ]]; then
+    (set -C; printf 'extended luau = true\n' > "$base/mod_configs/mod_loader.ini")
+fi
 cp build/dtm-source build/libdtm.dylib "$base/"
 cp build/source-host/libdtmodloader.dylib "$base/source-host/"
 cp -R build/mods/telemetry "$base/mods/"

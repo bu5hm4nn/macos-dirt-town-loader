@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-void setupWorld(MLApi&, const DTMWorldV1*);
+void setupWorld(MLApi&, const DTMWorldV1*, bool);
 auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions);
 namespace fs = std::filesystem;
 using std::string;
@@ -39,7 +39,7 @@ struct State {
     std::mutex io;
     std::map<string,Mod> mods;
     string initializing;
-    bool hot = false, replacing = false;
+    bool hot = false, replacing = false, extendedLuau = false;
     double nextPoll = 0;
     std::shared_mutex dispatch;
     dtm::HotCopies copies;
@@ -234,7 +234,7 @@ bool connectEngine(NSString* path) {
         s.playerPos = reinterpret_cast<DTMPlayerPosFn>(dlsym(RTLD_MAIN_ONLY, "DTMHostPlayerPos"));
         s.fleet = DTMFleetQuery(reinterpret_cast<DTMFleetGetter>(dlsym(RTLD_MAIN_ONLY, "DTMHostFleet")));
         auto world = reinterpret_cast<decltype(&DTMHostWorld)>(dlsym(RTLD_MAIN_ONLY, "DTMHostWorld"));
-        setupWorld(a, world ? world(1) : nullptr);
+        setupWorld(a, world ? world(1) : nullptr,s.extendedLuau);
         return true;
     }
     void* handle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
@@ -260,7 +260,7 @@ bool connectEngine(NSString* path) {
     if (adapter->session) a.Session = adapter->session;
     if (adapter->simulator) a.Simulator = adapter->simulator;
     if (adapter->freeMouse) a.FreeMouse = adapter->freeMouse;
-    setupWorld(a, adapter->world);
+    setupWorld(a, adapter->world,s.extendedLuau);
     if (adapter->size >= offsetof(DTMEngineAdapter, extraEvents) + sizeof adapter->extraEvents)
         s.events.extra = adapter->extraEvents;
     if (adapter->size >= sizeof *adapter) {
@@ -298,8 +298,9 @@ void initialize(Mod& m, void* h, Init init) {
     }
     logLine(m.id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
 }
-void configurePlugins() {
+void configurePlugins(bool reloadRequested) {
     auto& s=state();
+    if (s.extendedLuau) logLine("loader", "extended Luau: %s",s.api.luau ? "provider ready" : "full VM provider unavailable");
     // Bind ownership during initialization even without hot reload. A failed
     // initializer must not leave new functions in future script environments.
     if (s.api.luau && s.api.LuauFunction) {
@@ -313,10 +314,7 @@ void configurePlugins() {
             return result;
         };
     }
-    dtm::Settings config;
-    config.file=s.root/"mod_configs/mod_loader.ini";
-    if (!config.refresh() || dtm::canonical(config.values["modder mode"])!="true" ||
-        dtm::canonical(config.values["hot reload"])!="true") return;
+    if (!reloadRequested) return;
     if (!s.copies.open(s.root)) { logLine("loader","hot reload disabled: unsafe or inaccessible cache"); return; }
     s.hot=true;
     logLine("loader","developer hot reload enabled");
@@ -500,12 +498,17 @@ __attribute__((constructor)) static void start() {
         std::error_code ec;
         fs::create_directories(root / "mod_configs", ec);
         if (ec) { logLine("loader", "cannot create mod_configs"); return; }
+        dtm::Settings config;
+        config.file=root/"mod_configs/mod_loader.ini";
+        const bool valid=config.refresh();
+        auto enabled=[&](const char* name){return valid && dtm::canonical(config.values[name])=="true";};
+        s.extendedLuau=enabled("extended luau");
         setupApi();
         logLine("loader", "macOS v%s", s.api.loader_version);
         if (!connectEngine(plan[@"adapter"])) return;
         logLine("loader", "MLApi %d; engine=%d tick=%d frame=%d fleet=%s", ML_API_VERSION,
                 s.api.engine, s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
-        configurePlugins();
+        configurePlugins(enabled("modder mode") && enabled("hot reload"));
         for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
         // Refresh the capability log after all mods have had a chance to bind.
         for (const auto& [id,mod] : s.mods) if (!mod.loaded) logLine(id.c_str(), "not active");

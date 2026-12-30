@@ -24,6 +24,38 @@ int loaderStats(void* L) {
     field("tick_rate",s.tick_rate); field("tick_ms",s.tick_ms); field("tick_ms_max",s.tick_ms_max);
     return 1;
 }
+int loaderLog(void* L) {
+    const auto& l=*host->luau;
+    // Conversion can raise a Luau error. Keep no locks or owning C++ objects
+    // alive across a VM call and never use script text as a format string.
+    char line[2048]{};
+    size_t used=0;
+    int n=l.gettop(L);
+    for (int i=1;i<=n && used<sizeof(line)-1;++i) {
+        size_t length=0;
+        auto text=l.tolstring(L,i,&length);
+        if (i>1) line[used++]=' ';
+        for (size_t j=0;text && j<length && used<sizeof(line)-1;++j) {
+            auto c=static_cast<unsigned char>(text[j]);
+            line[used++]=c<32 || c==127 ? '?' : char(c);
+        }
+        l.settop(L,n);
+    }
+    api->Log("luau","%s",line);
+    return 0;
+}
+int loaderToast(void* L) {
+    auto text=host->luau->checklstring(L,1,nullptr);
+    api->Toast(text);
+    return 0;
+}
+template<bool Edge> int loaderKey(void* L) {
+    const auto& l=*host->luau;
+    auto mod=l.checklstring(L,1,nullptr);
+    auto setting=l.checklstring(L,2,nullptr);
+    l.pushboolean(L,(Edge ? api->KeyPressed : api->KeyHeld)(mod,setting));
+    return 1;
+}
 int terrainWater(void* L) {
     auto& l = *host->luau;
     double x=l.checknumber(L,1), z=l.checknumber(L,2), depth=0;
@@ -152,13 +184,13 @@ auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions) {
     return host && host->size >= sizeof *host ? host->retireFunctions : nullptr;
 }
 
-void setupWorld(MLApi& table, const DTMWorldV1* w) {
+void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau) {
     if (!w || w->version != 1 || w->size < offsetof(DTMWorldV1,water) || !w->generation || !w->slots ||
         !w->machine || !w->name || !w->canChange) return;
     host = w;
     api = &table;
-    auto lua = w->luau;
-    if (w->size >= offsetof(DTMWorldV1,retireFunctions)) water() = dtm::Water(w->water);
+    auto lua = extendedLuau ? w->luau : nullptr;
+    if (lua && w->size >= offsetof(DTMWorldV1,retireFunctions)) water() = dtm::Water(w->water);
     if (lua && w->registerFunction && lua->pushnumber) {
         auto reg = [&](const char* lib,const char* name,int (*fn)(void*)) {
             if (!w->registerFunction("loader",lib,name,fn)) table.Log("loader","%s.%s registration refused",lib,name);
@@ -179,6 +211,10 @@ void setupWorld(MLApi& table, const DTMWorldV1* w) {
             lua->checktype && lua->checkany && lua->tolstring && lua->error) {
             table.luau = lua;
             table.LuauFunction = w->registerFunction;
+            w->registerFunction("loader","loader","log",loaderLog);
+            w->registerFunction("loader","loader","toast",loaderToast);
+            w->registerFunction("loader","loader","key_held",loaderKey<false>);
+            w->registerFunction("loader","loader","key_pressed",loaderKey<true>);
         }
         if (w->move && !w->registerFunction("loader", "world", "move", worldMove))
             table.Log("loader", "world.move registration refused");

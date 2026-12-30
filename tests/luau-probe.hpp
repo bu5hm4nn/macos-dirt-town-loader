@@ -5,6 +5,7 @@
 #include "lua.h"
 #include "lualib.h"
 #include "luacode.h"
+#include "../src/luau-vm.hpp"
 #include "../src/luau-read.hpp"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -161,7 +162,7 @@ inline bool initialize() {
     vm.reset(luaL_newstate()); auto L=vm.get();
     if (!L) return false;
     luaL_openlibs(L);
-    dtm::vm::registerReadServices();
+    if (!dtm::vm::registerReadServices(MLBind())) return false;
     dtm::vm::add("loader","terrain","height",[](void* p){
         auto state=dtm::vm::state(p);
         double x=luaL_checknumber(state,1),z=luaL_checknumber(state,2);
@@ -183,7 +184,7 @@ inline bool initialize() {
 }
 inline void sample(uintptr_t site,uintptr_t vehicle) {
     static const MLApi* api=MLBind();
-    if (failed || !site || !vehicle || !api) return;
+    if (failed || !site || !vehicle || !api || !api->luau) return;
 #ifdef DTM_WATER_TRIAL
     const bool request=api && api->KeyPressed("telemetry","water check");
 #else

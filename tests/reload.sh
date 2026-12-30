@@ -35,6 +35,7 @@ for mode in default hot-only modder-only both hook lua old-lua; do
     esac
     case $mode in
         hook|lua|old-lua)
+            printf 'extended luau = true\n' >> "$ini"
             export RELOAD_ADAPTER="$RELOAD_IMAGES/adapter.dylib"
             if [[ $mode == hook ]]; then export PIN_HOOK=1; fi
             if [[ $mode == old-lua ]]; then export PIN_LUA=1; fi

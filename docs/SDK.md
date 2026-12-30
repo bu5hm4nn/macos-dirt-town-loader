@@ -65,6 +65,10 @@ Use `dtm-source --macloader … --windows-manifest` (the runtime helper supplies
 
 Paths are lowercased for matching. Dependencies load first, then explicit selection order; later files win with a conflict notice. Missing required files, symlinks, duplicate case-folded names within a mod and unsupported directives fail preflight. Use regular nonempty files, at most 256 MiB each and 512 MiB combined. Limits also apply to directory depth, path lengths, the host's cache index and the launch plan. Data-only packages cannot request events. Reloading code does not rebuild data. Whole-file overrides only: no ZIP loader, site installer or structured edit engine.
 
+## Optional Luau services
+
+Check `ml->version >= 4`, `ml->luau` and the result of each `ml->LuauFunction(...)` call in `DllMain`. A compatible provider and `extended luau = true` in the runtime's `mod_configs/mod_loader.ini` are both required. Libraries already owned by the host cannot be replaced. The packaged runtime does **not** connect to Dirt Town's machine-script VM. A mod that needs those libraries must handle their absence. The [provider guide](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/docs/macloader.md#cooperative-luau-environment-setup) describes source-only tests.
+
 ## Compatibility checklist
 
 - **Live events:** `ML_TICK` after a host site step, `ML_FRAME` inside Dear ImGui, `ML_DRAW_ITEM` before native item preparation, `ML_CAMERA` before the gameplay camera update, and `ML_CAB_SCREEN` before and after cab display drawing. Declare `draw_item`, `camera` or `cab_screen` in `events` to enable the corresponding binding. Draw-item callbacks can run many times per frame. Keep them short, never retain the object or item and do not assume Windows object offsets apply. Cab drawing is not a view-mode indicator. Up to 32 subscriptions per event during initialization. Always handle failure. Other events require a different adapter.

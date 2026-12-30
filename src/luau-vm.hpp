@@ -1,19 +1,15 @@
 #pragma once
 // Only for a Luau VM built and owned by this host. Never pass a game-owned
 // lua_State to these functions. The upstream v5 headers remain unchanged.
-#include "modloader.h"
+#include "luau-bindings.hpp"
 #include "lua.h"
 #include "lualib.h"
 #include <cstdarg>
 #include <cstring>
-#include <map>
 #include <new>
-#include <string>
-#include <string_view>
 
 namespace dtm::vm {
 static_assert(LUA_TNUMBER==3 && LUA_TVECTOR==4 && LUA_TSTRING==5 && LUA_TTABLE==6 && LUA_VECTOR_SIZE==3);
-using Fn=int(*)(void*);
 inline lua_State* state(void* p) {return static_cast<lua_State*>(p);}
 // Keep the SDK pointer in the last private upvalue. This preserves the
 // plugin's own upvalue indices and avoids calling through a mismatched ABI.
@@ -75,56 +71,11 @@ inline const MLLuau* stack() {
     return &methods;
 }
 
-// Registration and script creation run on the provider's main thread. Each
-// environment receives a snapshot. Retirement cannot invalidate old closures.
-struct Entry {std::string owner; Fn fn;};
-using Registry=std::map<std::string,std::map<std::string,Entry>>;
-inline Registry& functions() {static Registry registry; return registry;}
-inline bool reserved(std::string_view lib,std::string_view key) {
-    for (auto s:{"machine","math","string","table","coroutine","utf8","bit32","buffer","vector","os","debug","_G","print","require","store"})
-        if (lib==s) return true;
-    if (lib=="loader") for (auto s:{"log","toast","player_pos","controlled","version","game_id","game_version","spawn","key_held","key_pressed","show","marker","session","is_host","simulator","simulated_here","gauge","stats"}) if (key==s) return true;
-    if (lib=="world") for (auto s:{"tick","weather","machines","find","nearest","info","set_weather","move","money","add_money","remove","jobs","complete_job","events"}) if (key==s) return true;
-    if (lib=="terrain") for (auto s:{"height","material","dig","fill","flatten","water","add_water","remove_water"}) if (key==s) return true;
-    return false;
-}
-inline int add(const char* owner,const char* lib,const char* key,Fn fn) {
-    if (!owner || !*owner || !lib || !*lib || !key || !*key || !fn) return 0;
-    if (std::strcmp(owner,"loader") && reserved(lib,key)) return 0;
-    return functions()[lib].emplace(key,Entry{owner,fn}).second;
-}
-inline void retire(const char* owner) {
-    if (!owner || !std::strcmp(owner,"loader")) return;
-    for (auto it=functions().begin();it!=functions().end();) {
-        auto& table=it->second;
-        for (auto f=table.begin();f!=table.end();) {
-            if (f->second.owner==owner) f=table.erase(f); else ++f;
-        }
-        if (table.empty()) it=functions().erase(it); else ++it;
-    }
-}
-inline bool install(lua_State* L,const MLApi* api,bool allowWaterEdits) {
-    if (!api || !L) return false;
-    int top=lua_gettop(L);
-    for (const auto& [lib,entries]:functions()) {
-        lua_getglobal(L,lib.c_str());
-        bool free=lua_isnil(L,-1); lua_pop(L,1);
-        if (!free) return false; // never replace an existing global
-    }
-    for (const auto& [lib,entries]:functions()) {
-        lua_newtable(L);
-        if (lib=="loader") {
-            lua_pushstring(L,api->loader_version); lua_setfield(L,-2,"version");
-            lua_pushstring(L,api->game_id); lua_setfield(L,-2,"game_id");
-            lua_pushstring(L,api->game_version); lua_setfield(L,-2,"game_version");
-        }
-        for (const auto& [name,entry]:entries) {
-            if (!allowWaterEdits && lib=="terrain" && (name=="add_water" || name=="remove_water")) continue;
-            closure(L,entry.fn,name.c_str(),0,nullptr);
-            lua_setfield(L,-2,name.c_str());
-        }
-        lua_setglobal(L,lib.c_str());
-    }
-    return lua_gettop(L)==top;
+inline bool install(lua_State* L,const MLApi* api,bool allowEdits) {
+    if (!L || !api || api->version<4 || api->luau!=stack() || lua_getreadonly(L,LUA_GLOBALSINDEX)) return false;
+    lua_pushvalue(L,LUA_GLOBALSINDEX);
+    bool ok=installEnvironment(L,lua_gettop(L),api,allowEdits ? Access::worldEdits : Access::queries);
+    lua_pop(L,1);
+    return ok;
 }
 }

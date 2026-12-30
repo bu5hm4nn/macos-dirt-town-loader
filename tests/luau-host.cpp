@@ -11,10 +11,12 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include "../src/luau-vm.hpp"
 #include "../src/luau-read.hpp"
 #include <string>
 #include <unistd.h>
 
+bool installMachineLibraries(void*,int,const MLApi*,bool);
 namespace {
 uint64_t generation = 1;
 int single = 1;
@@ -67,8 +69,56 @@ const DTMWorldV1* DTMHostWorld(uint32_t version) {
     }();
     return version==1 ? &host : nullptr;
 }
+static void machineEnvironments(const MLApi* api) {
+    std::ifstream input("machine-environment.luau"); assert(input);
+    std::string source((std::istreambuf_iterator<char>(input)),{});
+    size_t bytes=0;
+    auto code=luau_compile(source.data(),source.size(),nullptr,&bytes); assert(code);
+    dtm::vm::Snapshot data{{{"walker",{2,3,4},0}},"walker",{2,3,4},0,false};
+    dtm::vm::Scope scope(data);
+    const char* roles[]={"step","render","cab"};
+    lua_State* states[3]{};
+    for (int i=0;i<3;++i) {
+        auto L=states[i]=luaL_newstate(); assert(L); luaL_openlibs(L);
+        for (auto k:{"os","io","debug","require","getfenv","setfenv","gcinfo"}) {lua_pushnil(L);lua_setglobal(L,k);}
+        lua_getglobal(L,"table"); lua_pushnil(L); lua_setfield(L,-2,"move"); lua_pop(L,1);
+        lua_newtable(L); lua_pushstring(L,roles[i]); lua_setfield(L,-2,"role"); lua_setglobal(L,"machine");
+        lua_pushinteger(L,123); lua_pushvalue(L,LUA_GLOBALSINDEX);
+        assert(!installMachineLibraries(L,2,api,false));
+        assert(!installMachineLibraries(L,1,api,true));
+        // A collision on the last library must leave all earlier names untouched.
+        lua_pushinteger(L,7); lua_setglobal(L,"world");
+        assert(!installMachineLibraries(L,2,api,true));
+        lua_getglobal(L,"loader"); assert(lua_isnil(L,-1)); lua_pop(L,1);
+        lua_getglobal(L,"world"); assert(lua_tointeger(L,-1)==7); lua_pop(L,1);
+        lua_pushnil(L); lua_setglobal(L,"world");
+        assert(installMachineLibraries(L,2,api,true) && lua_gettop(L)==2 && lua_tointeger(L,1)==123);
+        lua_settop(L,0); luaL_sandbox(L);
+        assert(!dtm::vm::install(L,api,true));
+        luaL_sandboxthread(L);
+        assert(!luau_load(L,"=machine-environment",code,bytes,0) && !lua_pcall(L,0,0,0));
+        lua_getglobal(L,"start"); lua_pushstring(L,i==2 ? "view" : "load");
+        assert(!lua_pcall(L,1,0,0));
+    }
+    free(code);
+    for (int frame=0;frame<2;++frame) for (int i=0;i<3;++i) {
+        auto L=states[i];
+        lua_getglobal(L,roles[i]); lua_pushnumber(L,1./60.);
+        if (i==2) lua_pushboolean(L,!frame);
+        if (lua_pcall(L,i==2 ? 2 : 1,1,0)) { fprintf(stderr,"%s: %s\n",roles[i],lua_tostring(L,-1)); std::abort(); }
+        assert(lua_tointeger(L,-1)==frame+1); lua_pop(L,1);
+        assert(lua_gettop(L)==0);
+    }
+    for (auto L:states) lua_close(L);
+    puts("PASS: isolated step/render/cab, host globals preserved, disabled and collision refusal, read-only services");
+}
 int main() {
     auto api=MLBind();
+    if (getenv("EXPECT_LUAU_OFF")) {
+        assert(api && !api->luau && dtm::vm::functions().empty());
+        assert(!api->LuauFunction("sdk_check","custom","fn",[](void*){return 0;}));
+        puts("PASS: extended Luau disabled; no registrations"); return 0;
+    }
     assert(api && api->version==5 && api->luau && api->LuauFunction);
     assert(!api->LuauFunction("sdk_check","late","registration",[](void*){return 0;}));
     auto tick=reinterpret_cast<DTMSiteCallback>(dlsym(RTLD_DEFAULT,"DTMTick"));
@@ -77,7 +127,8 @@ int main() {
     assert(tick && frame && flush);
     auto L=luaL_newstate(); assert(L);
     luaL_openlibs(L);
-    dtm::vm::registerReadServices();
+    assert(dtm::vm::registerReadServices(api));
+    machineEnvironments(api);
     assert(dtm::vm::install(L,api,true));
     // Existing environments keep their closures; new ones must not inherit
     // a retired registration, even when the owner reuses its original name.
