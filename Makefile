@@ -91,9 +91,7 @@ water-menu: test-luau macloader-source
 luau-probe: test-luau macloader-source
 	bash tools/luau-probe.sh "$(LUAU_SOURCE)"
 
-test-luau: build/dtm build/libdtm.dylib build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml
-	mkdir -p build/fixtures-root/mods/hello
-	cp build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml build/fixtures-root/mods/hello/
+test-luau: build/dtm build/libdtm.dylib
 	bash tools/test-luau.sh "$(LUAU_SOURCE)"
 
 build/parity418: tests/parity418.cpp src/stats.hpp src/water.hpp $(HEADERS)

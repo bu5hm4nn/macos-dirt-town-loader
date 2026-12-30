@@ -16,4 +16,9 @@ xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -Wall -Wextra -Werror -O2 -Wl,
     -Iinclude -I"$repo/VM/include" -I"$repo/Compiler/include" tests/luau-host.cpp \
     "$dir"/libLuau.{VM,Compiler,Ast,Bytecode,Common}.a -o "$dir/luau-host"
 cp tests/check.luau "$dir/"
-./build/dtm --game "$dir/luau-host" --root "$PWD/build/fixtures-root" hello
+for sdk in veilednet community; do
+    root="$dir/plugin-$sdk"
+    DTM_SDK="$sdk" bash tools/build-mod.sh sdk_check tests/luau-plugin.cpp tests/luau-plugin.toml "$root/mods"
+    ./build/dtm --game "$dir/luau-host" --root "$root" --windows-manifest sdk_check
+    echo "PASS: $sdk MLApi.luau, plugin registration, closure lifetime and sandbox errors"
+done

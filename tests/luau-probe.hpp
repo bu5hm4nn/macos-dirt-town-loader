@@ -5,16 +5,13 @@
 #include "lua.h"
 #include "lualib.h"
 #include "luacode.h"
-#include <map>
+#include "../src/luau-read.hpp"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <memory>
 
 namespace probe {
-using Fn = int(*)(void*);
 using Depth = float(*)(const void*,uint32_t);
-using Registry = std::map<std::string,std::map<std::string,Fn>>;
-inline Registry& methods() { static Registry r; return r; }
 inline uintptr_t activeSite;
 inline Depth readDepth;
 inline uint32_t width,height;
@@ -85,15 +82,6 @@ inline const DTMWorldV1* provider() {
 #else
     static const DTMWaterV1 water{1,sizeof(DTMWaterV1),grid,depth,nullptr,nullptr,nullptr};
 #endif
-    static const MLLuau lua=[] {
-        MLLuau l{};
-        l.createtable=[](void* L,int a,int h){lua_createtable(static_cast<lua_State*>(L),a,h);};
-        l.pushnumber=[](void* L,double v){lua_pushnumber(static_cast<lua_State*>(L),v);};
-        l.pushnil=[](void* L){lua_pushnil(static_cast<lua_State*>(L));};
-        l.setfield=[](void* L,int i,const char* key){lua_setfield(static_cast<lua_State*>(L),i,key);};
-        l.checknumber=[](void* L,int i){return luaL_checknumber(static_cast<lua_State*>(L),i);};
-        return l;
-    }();
     static const DTMWorldV1 w=[] {
         DTMWorldV1 v{};
         v.version=1; v.size=sizeof v;
@@ -103,11 +91,9 @@ inline const DTMWorldV1* provider() {
         v.name=[](uint64_t)->const char* {return nullptr;};
         v.canChange=[](uint64_t){return 0;};
         v.water=&water;
-        v.luau=&lua;
-        v.registerFunction=[](const char* mod,const char* lib,const char* name,Fn fn) {
-            if (std::strcmp(mod,"loader") || !fn) return 0;
-            return int(methods()[lib].emplace(name,fn).second);
-        };
+        v.luau=dtm::vm::stack();
+        v.registerFunction=dtm::vm::add;
+        v.retireFunctions=dtm::vm::retire;
         return v;
     }();
     readDepth=findReader();
@@ -117,15 +103,49 @@ inline const DTMWorldV1* provider() {
 #endif
     return &w;
 }
-inline int invoke(lua_State* L) { return (*static_cast<Fn*>(lua_touserdata(L,lua_upvalueindex(1))))(L); }
+inline dtm::vm::Snapshot capture(uintptr_t site,const MLApi& api) {
+    dtm::vm::Snapshot result;
+    result.online=api.Session(&result.player)!=0;
+    double pos[3]{};
+    if (api.PlayerPos(site,pos)) result.playerPos={pos[0],pos[1],pos[2]};
+    const auto controlled=api.Controlled(site);
+    size_t count=0;
+    auto list=ml_machines(site,&count);
+    if (!list || count>4096) return result;
+    for (size_t i=0;i<count;++i) {
+        auto m=list[i]; char name[201]{};
+        if (!m || !api.MachineName(m,name,sizeof name)) continue;
+        if (m==controlled) result.controlled=name;
+        ml_pose(m,pos);
+        result.machines.push_back({name,{pos[0],pos[1],pos[2]},api.Simulator(site,m)});
+    }
+    return result;
+}
+#ifdef DTM_WATER_TRIAL
+constexpr bool readOnly=false;
+#else
+constexpr bool readOnly=true;
+#endif
 inline bool initialize() {
     static constexpr char source[]=R"LUAU(
-        return function(x: number, z: number)
+        return function(x: number, z: number, readOnly: boolean)
             local stats = loader.stats()
+            local name, pos = loader.controlled(), loader.player_pos()
+            local session = loader.session()
+            local machines = world.machines()
+            if readOnly then
+                assert(not terrain.add_water and not terrain.remove_water and not world.move)
+                local info = sdk_check.inspect(name, #machines, true)
+                assert(info.bytes == name and info.triple(3) == 9 and loader.sdk_triple(2) == 6)
+                assert(world.find(name).name == name and world.find("__absent__") == nil)
+                local near, distance = world.nearest(pos, name)
+                assert(near and distance < 0.1 and loader.is_host() == session.host)
+                assert(not pcall(sdk_check.fail) and not pcall(function() sdk_check.inspect=nil end))
+            end
             local y = terrain.height(x,z)
             local depth = terrain.water(x,z)
             assert(terrain.water(1e12,1e12) == nil)
-            return stats.fps, stats.tick_rate, y, depth
+            return stats.fps, stats.tick_rate, y, depth, name, #machines, session.player, loader.simulator(name), loader.simulated_here(name)
         end, function(x: number, z: number, amount: number?, radius: number?)
             if radius and amount then
                 if amount > 0 then return terrain.add_water(x,z,radius,amount) end
@@ -141,33 +161,18 @@ inline bool initialize() {
     vm.reset(luaL_newstate()); auto L=vm.get();
     if (!L) return false;
     luaL_openlibs(L);
-    for (auto& [lib,entries] : methods()) {
-        lua_newtable(L);
-        for (auto& [name,fn] : entries) {
-#ifdef DTM_WATER_TRIAL
-            if (name!="water" && name!="stats" && name!="add_water" && name!="remove_water") continue;
-#else
-            if (name!="water" && name!="stats") continue;
-#endif
-            lua_pushlightuserdata(L,&fn);
-            lua_pushcclosure(L,invoke,name.c_str(),1);
-            lua_setfield(L,-2,name.c_str());
+    dtm::vm::registerReadServices();
+    dtm::vm::add("loader","terrain","height",[](void* p){
+        auto state=dtm::vm::state(p);
+        double x=luaL_checknumber(state,1),z=luaL_checknumber(state,2);
+        if (!activeSite || !std::isfinite(x) || !std::isfinite(z) || std::abs(x)>1e6 || std::abs(z)>1e6) lua_pushnil(state);
+        else {
+            float y=ml_ground(activeSite,float(x),float(z));
+            if (std::isfinite(y)) lua_pushnumber(state,y); else lua_pushnil(state);
         }
-        if (lib=="terrain") {
-            lua_pushcfunction(L,[](lua_State* state) {
-                double x=luaL_checknumber(state,1);
-                double z=luaL_checknumber(state,2);
-                if (!activeSite || !std::isfinite(x) || !std::isfinite(z) || std::abs(x)>1e6 || std::abs(z)>1e6) lua_pushnil(state);
-                else {
-                    float y=ml_ground(activeSite,float(x),float(z));
-                    if (std::isfinite(y)) lua_pushnumber(state,y); else lua_pushnil(state);
-                }
-                return 1;
-            },"height");
-            lua_setfield(L,-2,"height");
-        }
-        lua_setglobal(L,lib.c_str());
-    }
+        return 1;
+    });
+    if (!dtm::vm::install(L,MLBind(),!readOnly)) return false;
     luaL_sandbox(L); luaL_sandboxthread(L);
     size_t size=0;
     auto* code=luau_compile(source,sizeof(source)-1,nullptr,&size);
@@ -177,9 +182,9 @@ inline bool initialize() {
     return !status && !lua_pcall(L,0,2,0) && lua_isfunction(L,1) && lua_isfunction(L,2);
 }
 inline void sample(uintptr_t site,uintptr_t vehicle) {
-    if (failed || !site || !vehicle) return;
-#ifdef DTM_WATER_TRIAL
     static const MLApi* api=MLBind();
+    if (failed || !site || !vehicle || !api) return;
+#ifdef DTM_WATER_TRIAL
     const bool request=api && api->KeyPressed("telemetry","water check");
 #else
     constexpr bool request=false;
@@ -204,14 +209,18 @@ inline void sample(uintptr_t site,uintptr_t vehicle) {
         else api->Toast("Stand on foot for the water test");
     }
 #endif
-    lua_pushvalue(L,1); lua_pushnumber(L,p[0]); lua_pushnumber(L,p[2]);
-    int status=lua_pcall(L,2,4,0);
+    auto snapshot=capture(site,*api);
+    dtm::vm::Scope scope(snapshot);
+    lua_pushvalue(L,1); lua_pushnumber(L,p[0]); lua_pushnumber(L,p[2]); lua_pushboolean(L,readOnly);
+    int status=lua_pcall(L,3,9,0);
     activeSite=0;
     if (status) { ml_log("DTM Luau: %s",lua_tostring(L,-1)); failed=true; return; }
     char y[40]="nil",d[40]="nil";
     if (lua_isnumber(L,5)) snprintf(y,sizeof y,"%.3f",lua_tonumber(L,5));
     if (lua_isnumber(L,6)) snprintf(d,sizeof d,"%.5f",lua_tonumber(L,6));
-    ml_log("DTM Luau: fps=%.1f tick_rate=%.1f height=%s water=%s grid=%ux%u",lua_tonumber(L,3),lua_tonumber(L,4),y,d,width,height);
+    ml_log("DTM Luau: fps=%.1f tick_rate=%.1f height=%s water=%s grid=%ux%u controlled=%s machines=%d player=%d simulator=%d local=%d sdk_check=%d",
+           lua_tonumber(L,3),lua_tonumber(L,4),y,d,width,height,lua_tostring(L,7) ?: "none",lua_tointeger(L,8),
+           lua_tointeger(L,9),lua_isnumber(L,10)?lua_tointeger(L,10):-2,lua_toboolean(L,11),int(readOnly));
     lua_settop(L,2);
 }
 }

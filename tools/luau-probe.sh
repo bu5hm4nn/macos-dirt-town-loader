@@ -27,6 +27,11 @@ mkdir -p "$base"/{mods,source-host,macloader/mods/dtm_bridge}
 cp build/dtm-source build/libdtm.dylib "$base/"
 cp build/source-host/libdtmodloader.dylib "$base/source-host/"
 cp -R build/mods/telemetry "$base/mods/"
+mods=(telemetry)
+if [[ -z $help ]]; then
+    bash tools/build-mod.sh sdk_check tests/luau-plugin.cpp tests/luau-plugin.toml "$base/mods"
+    mods+=(sdk_check)
+fi
 if [[ -n ${help:-} ]]; then
     printf '\n[[setting]]\nname = "water check"\ndefault = "Ctrl+Shift+Y"\nhelp = "%s"\n' "$help" >> "$base/mods/telemetry/mod.toml"
 fi
@@ -40,4 +45,4 @@ mv "$bridge.tmp" "$bridge"
 codesign --verify --strict "$bridge"
 lib="$base/source-host/libdtmodloader.dylib"
 sh tests/check-host.sh "$lib" "$bridge" "$(shasum -a 256 < "$lib" | awk '{print $1}')"
-"$base/dtm-source" --check --macloader "$lib" --root "$base" --windows-manifest telemetry
+"$base/dtm-source" --check --macloader "$lib" --root "$base" --windows-manifest "${mods[@]}"

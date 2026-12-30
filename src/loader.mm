@@ -298,24 +298,27 @@ void initialize(Mod& m, void* h, Init init) {
     }
     logLine(m.id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
 }
-void configureReload() {
+void configurePlugins() {
     auto& s=state();
+    // Bind ownership during initialization even without hot reload. A failed
+    // initializer must not leave new functions in future script environments.
+    if (s.api.luau && s.api.LuauFunction) {
+        s.registerLua=s.api.LuauFunction;
+        s.api.LuauFunction=[](const char* mod,const char* lib,const char* name,int(*fn)(void*)) {
+            auto& host=state();
+            if (!pthread_main_np() || !mod || host.initializing.empty() || host.initializing!=mod ||
+                modKey(mod)=="loader" || !lib || !*lib || !name || !*name || !fn) return 0;
+            int result=host.registerLua(mod,lib,name,fn);
+            if (result) host.mods.at(modKey(mod)).registeredLua=true;
+            return result;
+        };
+    }
     dtm::Settings config;
     config.file=s.root/"mod_configs/mod_loader.ini";
     if (!config.refresh() || dtm::canonical(config.values["modder mode"])!="true" ||
         dtm::canonical(config.values["hot reload"])!="true") return;
     if (!s.copies.open(s.root)) { logLine("loader","hot reload disabled: unsafe or inaccessible cache"); return; }
     s.hot=true;
-    if (s.api.luau && s.api.LuauFunction) {
-        s.registerLua=s.api.LuauFunction;
-        s.api.LuauFunction=[](const char* mod,const char* lib,const char* name,int(*fn)(void*)) {
-            auto& host=state();
-            if (!pthread_main_np() || !mod || host.initializing.empty() || host.initializing!=mod) return 0;
-            int result=host.registerLua(mod,lib,name,fn);
-            if (result) host.mods.at(modKey(mod)).registeredLua=true;
-            return result;
-        };
-    }
     logLine("loader","developer hot reload enabled");
 }
 void pollReload() {
@@ -502,7 +505,7 @@ __attribute__((constructor)) static void start() {
         if (!connectEngine(plan[@"adapter"])) return;
         logLine("loader", "MLApi %d; engine=%d tick=%d frame=%d fleet=%s", ML_API_VERSION,
                 s.api.engine, s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
-        configureReload();
+        configurePlugins();
         for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
         // Refresh the capability log after all mods have had a chance to bind.
         for (const auto& [id,mod] : s.mods) if (!mod.loaded) logLine(id.c_str(), "not active");

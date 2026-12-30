@@ -37,7 +37,7 @@ git clone --depth 1 --branch 0.751 https://github.com/luau-lang/luau.git ../luau
 make test-luau
 ```
 
-This builds the pinned Apple Silicon Luau compiler and VM locally. Override `LUAU_SOURCE` for another clean checkout of the same revision. The test executable loads the real loader dylib, registers its callbacks with a sandboxed standalone VM, and runs `tests/check.luau` against a synthetic site. No Steam installation or save is used. **This does not enable Luau inside Dirt Town.**
+This builds the pinned Apple Silicon Luau compiler and VM locally. Override `LUAU_SOURCE` for another clean checkout of the same revision. The test executable loads the real loader dylib, builds `tests/luau-plugin.cpp` against both Windows SDKs and runs `tests/check.luau` in a sandboxed standalone VM against a synthetic site. It checks all 26 `MLLuau` entries, registration ownership, error propagation, retained closures and read-only machine queries. See [the opt-in probe](docs/macloader.md#read-only-luau-diagnostic-not-packaged) to test the same plugin against live observations in a private VM. No Steam installation or save is used. **This does not enable Luau inside Dirt Town.**
 
 ## 3. Run in Steam
 
