@@ -67,8 +67,29 @@ static void panelTest() {
     frame(53); assert(!panel.open); frame(109); step(); frame(36); panel.clicked-=1; step();
     assert(submissions==2 && panel.status.find("expired")!=std::string::npos);
     frame(109); assert(!panel.open);
+    // Click the second row, not the keyboard selection. Exercise ImGui's real
+    // mouse press and release handling, not a call to the Enter shortcut.
+    frame(109); step();
+    panel.rows.insert(panel.rows.begin(),Row{2,"hauler"});
+    frame(0); frame(0);
+    ImGuiWindow* child=nullptr;
+    for (auto window:ctx->Windows) if (window->Active && strstr(window->Name,"##machines")) child=window;
+    assert(child);
+    auto region=child->InnerRect;
+    io.AddMousePosEvent(region.Min.x+region.GetWidth()*.32f,region.Min.y+region.GetHeight()*.75f);
+    frame(0); assert(!panel.requested && panel.selected==0);
+    io.AddMouseButtonEvent(0,true); frame(0); assert(!panel.requested);
+    io.AddMousePosEvent(5,5); frame(0);
+    io.AddMouseButtonEvent(0,false); frame(0);
+    assert(!panel.requested && panel.selected==0 && submissions==2);
+    io.AddMousePosEvent(region.Min.x+region.GetWidth()*.32f,region.Min.y+region.GetHeight()*.75f);
+    frame(0); io.AddMouseButtonEvent(0,true); frame(0); assert(!panel.requested);
+    io.AddMouseButtonEvent(0,false); frame(0);
+    assert(panel.selected==1 && panel.requested && submissions==2);
+    step(); step(); assert(submissions==3 && placements==3 && panel.rows.empty());
+    frame(53);
     ImGui::DestroyContext(ctx);
-    puts("PASS: in-game ImGui draw, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
+    puts("PASS: in-game ImGui draw, single-click placement, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
 }
 #endif
 int main() {

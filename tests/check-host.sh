@@ -15,7 +15,7 @@ if [ "$actual" != "$expected" ]; then
     echo 'Host library does not match the expected digest' >&2
     exit 1
 fi
-imports=$(xcrun nm -u "$bridge" | awk '$NF ~ /^(_ml_|__ZN5ImGui)/ {print $NF}')
+imports=$(xcrun nm -u "$bridge" | awk '$NF ~ /^(_ml_|__ZN5ImGui|__ZN10ImDrawList|_GImGui$)/ {print $NF}')
 exports=$(xcrun nm -gU "$host" | awk '{print $NF}')
 test -n "$imports"
 count=0

@@ -56,6 +56,7 @@ struct Scope {
     }
 };
 thread_local Scope current;
+int imgui(MLImGui* out);
 void dispatch(uintptr_t site, bool frame) {
     if (!pthread_main_np() || !enabled || !sink || current.site || current.frame) return;
     if (site) {
@@ -74,7 +75,7 @@ void dispatch(uintptr_t site, bool frame) {
 #ifdef DTM_WATER_MENU
         probe::drawWater();
 #elif defined(DTM_PLACEMENT_TEST)
-        placement::drawPanel();
+        placement::drawPanel(imgui);
 #endif
         std::lock_guard lock(mouseLock);
         if (!mouseUsers.empty()) ml_free_mouse();

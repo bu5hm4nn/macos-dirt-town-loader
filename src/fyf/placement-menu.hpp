@@ -1,6 +1,6 @@
 #pragma once
 #include "placement.hpp"
-#include "imgui.h"
+#include "placement-sheet.hpp"
 #include <algorithm>
 #include <chrono>
 #include <vector>
@@ -8,12 +8,12 @@
 namespace placement {
 // No game handles survive a post-step callback. The UI holds copied labels,
 // slot numbers and a short-lived request for the very next simulation step.
-struct Row { uint64_t slot; std::string model; };
+struct Row { uint64_t slot; std::string model; double distance=NAN; };
 struct Panel {
     bool open=false, refresh=false, requested=false, scroll=false;
     unsigned selected=0;
     uint64_t generation=0;
-    double seen=0, clicked=0;
+    double seen=0, clicked=0, nextDistance=0;
     std::vector<Row> rows;
     std::string status;
     void input(int key,double now) {
@@ -58,6 +58,16 @@ inline void menuStep(void (*flushWorld)()) {
         }
         if (panel.rows.empty()) panel.report("No eligible machines on this site.");
     }
+    if (!panel.rows.empty() && time>=panel.nextDistance) {
+        panel.nextDistance=time+.25;
+        double origin[3]{}; ml_pose(current.walker(),origin);
+        for (auto& row:panel.rows) {
+            auto name=w->name(row.slot);
+            if (!name || row.model!=name) { row.distance=NAN; continue; }
+            double p[3]{}; ml_pose(current.at(row.slot),p);
+            row.distance=std::hypot(p[0]-origin[0],p[2]-origin[2]);
+        }
+    }
     if (submit && panel.rows.size() > panel.selected) {
         const auto& row=panel.rows[panel.selected];
         auto name=w->name(row.slot);
@@ -83,7 +93,7 @@ inline void menuStep(void (*flushWorld)()) {
     panel.generation=current.generation;
     flushWorld();
 }
-inline void drawPanel() {
+inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
     using Input=int(*)(int);
     static auto poll=reinterpret_cast<Input>(dlsym(RTLD_DEFAULT,"DTMMenuInputV1"));
     if (!poll || !ImGui::GetCurrentContext()) return;
@@ -93,59 +103,63 @@ inline void drawPanel() {
     if (!panel.open) { if (wasOpen) poll(0); return; }
     if (time-panel.seen>.5) {panel.input(53,time); poll(0); return;}
     ml_free_mouse();
-    float scale=std::clamp(ml_disp_h/900.f,.8f,2.f);
-    auto paper=IM_COL32(240,226,181,255),ink=IM_COL32(45,37,23,255),red=IM_COL32(151,47,30,255);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),ImGuiCond_Always,{.5f,.5f});
-    ImGui::SetNextWindowSize({480*scale,0},ImGuiCond_Always);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{22*scale,18*scale});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{10*scale,9*scale});
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,paper);
-    ImGui::PushStyleColor(ImGuiCol_Text,ink);
-    ImGui::PushStyleColor(ImGuiCol_Border,ink);
-    ImGui::PushStyleColor(ImGuiCol_Button,IM_COL32(85,62,20,35));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,IM_COL32(85,62,20,65));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,IM_COL32(85,62,20,90));
-    constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
+    MLImGui gui{};
+    const bool resolved=getGui && getGui(&gui);
+    auto* viewport=ImGui::GetMainViewport();
+    float scale=std::min({std::clamp(ml_disp_h/900.f,.8f,2.f),viewport->Size.x/560.f,viewport->Size.y/625.f});
+    if (!(scale>0)) return;
+    sheet::fonts(resolved ? &gui : nullptr,scale);
+    ImGui::SetNextWindowPos(viewport->GetCenter(),ImGuiCond_Always,{.5f,.5f});
+    ImGui::SetNextWindowSize({510*scale,0},ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,{24*scale,19*scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{10*scale,6*scale});
+    ImGui::PushStyleColor(ImGuiCol_Text,paper::kInk);
+    constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBackground|
         ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoNav;
     if (ImGui::Begin("##dtm_machine_sheet",nullptr,flags)) {
-        ImGui::PushFont(nullptr,23*scale);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(red),"BRING TO ME");
-        ImGui::PopFont();
-        ImGui::PushFont(nullptr,16*scale);
-        ImGui::TextUnformatted("12 m ahead of your walker  /  Changes autosave");
-        ImGui::TextWrapped("Choose an idle, unattached machine. Leave a clear, flat area ahead.");
-        ImGui::Separator();
+        paper::Sheet();
+        bool close=paper::Title("BRING TO ME");
+        {
+            paper::Font font(paper::fLabel,16);
+            ImGui::TextUnformatted("Click a machine to bring it 12 m ahead on flat ground.");
+            ImGui::TextUnformatted("Idle, unattached machines only. Changes autosave.");
+        }
+        ImGui::Dummy({0,2*scale});
         if (panel.refresh) ImGui::TextUnformatted("Checking machines...");
         if (!panel.rows.empty()) {
-            if (ImGui::BeginChild("##machines",{0, std::min<size_t>(6,panel.rows.size())*41*scale},0,ImGuiWindowFlags_NoNav)) {
+            const float height=(std::min<size_t>(6,panel.rows.size())*52-5)*scale;
+            if (ImGui::BeginChild("##machines",{0,height},0,ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoBackground)) {
                 for (unsigned i=0;i<panel.rows.size();++i) {
                     const auto& row=panel.rows[i];
-                    char label[128];
-                    snprintf(label,sizeof label,"%s  #%llu    %s",i==panel.selected?">":"  ",(unsigned long long)row.slot,row.model.c_str());
-                    if (i==panel.selected) ImGui::PushStyleColor(ImGuiCol_Button,IM_COL32(155,57,24,65));
-                    bool clicked=ImGui::Button(label,{-1,32*scale});
-                    if (i==panel.selected) {
-                        ImGui::PopStyleColor();
-                        if (panel.scroll) ImGui::SetScrollHereY(.5f);
+                    bool clicked=sheet::machine(row.slot,row.model,row.distance,i==panel.selected);
+                    if (i==panel.selected && panel.scroll) ImGui::SetScrollHereY(.5f);
+                    if (clicked && !panel.requested) {
+                        panel.selected=i;
+                        panel.input(36,time);
+                        ml_log("DTM: machine row clicked slot=%llu",(unsigned long long)row.slot);
                     }
-                    if (clicked && !panel.requested) panel.selected=i;
                 }
                 panel.scroll=false;
             }
             ImGui::EndChild();
         }
-        if (!panel.status.empty()) ImGui::TextWrapped("%s",panel.status.c_str());
-        if (!panel.rows.empty()) {
-            if (ImGui::Button("Bring to me   [Enter]",{246*scale,36*scale})) panel.input(36,time);
-            ImGui::SameLine();
+        if (!panel.status.empty()) {
+            paper::Font font(paper::fBold,16);
+            ImGui::PushStyleColor(ImGuiCol_Text,panel.rows.empty()?paper::kInk:paper::kRed);
+            ImGui::TextWrapped("%s",panel.status.c_str());
+            ImGui::PopStyleColor();
         }
-        if (ImGui::Button("Close   [Esc]",{158*scale,36*scale})) panel.input(53,time);
-        ImGui::TextUnformatted("Up / Down to select   ·   F10 to toggle");
-        ImGui::PopFont();
+        paper::Rule();
+        if (!panel.rows.empty()) {
+            paper::Font font(paper::fMonoBold,14);
+            ImGui::TextUnformatted("UP/DOWN  Select    ENTER  Bring");
+            ImGui::SameLine(370*scale);
+        }
+        if (paper::Button("Esc  Close",{115*scale,0},false)) close=true;
+        if (close) panel.input(53,time);
     }
     ImGui::End();
-    ImGui::PopStyleColor(6); ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(); ImGui::PopStyleVar(2);
     if (!panel.open) poll(0);
 }
 }
