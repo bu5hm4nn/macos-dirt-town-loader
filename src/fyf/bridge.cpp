@@ -16,6 +16,9 @@
 #ifdef DTM_RENDER_BINDINGS
 #include "render.hpp"
 #endif
+#ifdef DTM_LUAU_PROBE
+#include "luau-probe.hpp"
+#endif
 
 namespace {
 #ifdef DTM_FIXTURE_UUID
@@ -66,7 +69,13 @@ void dispatch(uintptr_t site, bool frame) {
         sink->frame(site);
         std::lock_guard lock(mouseLock);
         if (!mouseUsers.empty()) ml_free_mouse();
-    } else if (site) sink->tick(site);
+    } else if (site) {
+        sink->tick(site);
+#ifdef DTM_LUAU_PROBE
+        auto m = ml_controlled(site);
+        if (current.contains(m)) probe::sample(site,m);
+#endif
+    }
     current.base += current.vehicles.size();
     current.vehicles.clear();
     current.indexed = false;
@@ -233,6 +242,9 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
         a.machineName = machineName;
         a.freeMouse = freeMouse;
         a.fleet = fleetApi();
+#ifdef DTM_LUAU_PROBE
+        a.world = probe::provider();
+#endif
         a.start = attach;
 #ifdef DTM_RENDER_BINDINGS
         const char* request = std::getenv("DTM_RENDER_EVENTS");

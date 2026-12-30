@@ -20,6 +20,10 @@ The supported configuration is built by `make macloader-source` ([instructions](
 
 `DTMReadStatsV1` measures the last 60 frame and tick timestamps independently. Rates, average gaps and maximum gaps are zero before the second observation and after a gap longer than one second. A site change resets the tick window. Luau providers with the required stack methods also register `loader.stats()`.
 
+## Read-only Luau diagnostic (not packaged)
+
+With the pinned host and Luau checkouts from `SETUP.md`, `make luau-probe` builds `build/luau-test/` separately. It does not launch Steam. This test bridge embeds its own sandboxed Luau 0.751 VM and a fixed diagnostic chunk, not a loader for Workshop scripts. Every 120 site steps with a controlled machine, the chunk calls `loader.stats()`, `terrain.height(x,z)` and `terrain.water(x,z)`. It checks that an off-grid query returns nil and that water edit functions are absent. No water writer or world commands are provided. See `build/luau-test/macloader/macloader.log` for results. The native depth reader is restricted to the verified CF5E3BC2 image and requires the expected entry and diagnostic call signatures. A dry cell alone does not establish accuracy on wet ground.
+
 ## Test evidence
 
 On native game `8bc760ee0dcf`, live tests confirmed machine and walker transitions, the position HUD, vehicle telemetry, projected marker tracking, and applying a Machine Info shortcut from Mod Settings. The distance-based speed estimate uses elapsed wall time, not simulation velocity. Separate fixtures exercise the upstream Windows examples and the two SDK header sets. Neither those fixtures nor the Windows build job prove multiplayer or other game-build compatibility.

@@ -84,7 +84,10 @@ build/routes: tests/routes.cpp $(ROUTE)/network.hpp
 include fyf.mk
 
 LUAU_SOURCE ?= ../luau
-.PHONY: test-luau
+.PHONY: test-luau luau-probe
+luau-probe: test-luau macloader-source
+	bash tools/luau-probe.sh "$(LUAU_SOURCE)"
+
 test-luau: build/dtm build/libdtm.dylib build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml
 	mkdir -p build/fixtures-root/mods/hello
 	cp build/fixtures/hello/hello.dylib build/fixtures/hello/mod.toml build/fixtures-root/mods/hello/
