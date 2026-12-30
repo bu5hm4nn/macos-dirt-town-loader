@@ -20,13 +20,12 @@
 #include <string>
 #include <vector>
 
-void setupWorld(MLApi&, const DTMWorldV1*, bool);
+void setupWorld(MLApi&, const DTMWorldV1*, bool, bool);
 auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions);
 namespace fs = std::filesystem;
 using std::string;
 namespace {
 struct Mod {
-    dtm::Settings settings;
     bool loaded = false;
     dtm::Subscriber subscriber;
     string id;
@@ -39,7 +38,8 @@ struct State {
     std::mutex io;
     std::map<string,Mod> mods;
     string initializing;
-    bool hot = false, replacing = false, extendedLuau = false;
+    bool hot = false, replacing = false;
+    dtm::settings::Options options{};
     double nextPoll = 0;
     std::shared_mutex dispatch;
     dtm::HotCopies copies;
@@ -86,25 +86,13 @@ string modKey(string id) {
     for (char& c : id) if (c >= 'A' && c <= 'Z') c += 'a'-'A';
     return id;
 }
-bool config(const char* id, const char* name, string& value, bool write) {
-    if (!id || !name) return false;
-    std::lock_guard lock(state().io);
-    auto it = state().mods.find(modKey(id));
-    if (it == state().mods.end()) return false;
-    auto& settings = it->second.settings;
-    auto key = dtm::canonical(name);
-    auto def = settings.entries.find(key);
-    if (def == settings.entries.end()) return false;
-    if (write) return settings.refresh(false,key,value);
-    if (!settings.refresh()) return false;
-    auto v = settings.values.find(key);
-    value = v == settings.values.end() || v->second.empty() ? def->second.fallback : v->second;
-    return true;
+void configLog(const char* format,...) {
+    char line[1024];
+    va_list ap; va_start(ap,format); vsnprintf(line,sizeof line,format,ap); va_end(ap);
+    logLine("settings","%s",line);
 }
 int setting(const char* id, const char* key, char* out, int n) {
-    string value;
-    if (!config(id, key, value, false)) value.clear();
-    return dtm::events::Copy(value, out, n);
+    return dtm::events::Copy(dtm::settings::get(id,key),out,n);
 }
 int subscribe(const char* id, int event, void* fn) {
     auto& s = state();
@@ -169,15 +157,11 @@ void setupApi() {
     a.Subscribe = subscribe;
     a.Setting = setting;
     a.SetSetting = [](const char* id, const char* k, const char* v) -> int {
-        if (v && strpbrk(v, "\r\n")) return 0;
-        string value(v ? v : "");
-        return config(id, k, value, true);
+        return dtm::settings::set(id,k,v);
     };
     setupMacInput(a);
     a.KeyName = [](const char* id, const char* key, char* out, int n) {
-        string value;
-        if (!config(id, key, value, false)) value.clear();
-        return dtm::events::Copy(dtm::keyName(value), out, n);
+        return dtm::events::Copy(cfg::Name(dtm::settings::hotkeys(id,key)),out,n);
     };
     setupHud(a);
     a.FreeMouse = [](const char*, int) {};
@@ -226,7 +210,7 @@ bool connectEngine(NSString* path) {
         s.playerPos = reinterpret_cast<DTMPlayerPosFn>(dlsym(RTLD_MAIN_ONLY, "DTMHostPlayerPos"));
         s.fleet = DTMFleetQuery(reinterpret_cast<DTMFleetGetter>(dlsym(RTLD_MAIN_ONLY, "DTMHostFleet")));
         auto world = reinterpret_cast<decltype(&DTMHostWorld)>(dlsym(RTLD_MAIN_ONLY, "DTMHostWorld"));
-        setupWorld(a, world ? world(1) : nullptr,s.extendedLuau);
+        setupWorld(a,world ? world(1) : nullptr,s.options.extendedLuau,s.options.spawner);
         return true;
     }
     void* handle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
@@ -252,7 +236,7 @@ bool connectEngine(NSString* path) {
     if (adapter->session) a.Session = adapter->session;
     if (adapter->simulator) a.Simulator = adapter->simulator;
     if (adapter->freeMouse) a.FreeMouse = adapter->freeMouse;
-    setupWorld(a, adapter->world,s.extendedLuau);
+    setupWorld(a,adapter->world,s.options.extendedLuau,s.options.spawner);
     if (adapter->size >= offsetof(DTMEngineAdapter, extraEvents) + sizeof adapter->extraEvents)
         s.extraEvents = adapter->extraEvents;
     if (adapter->size >= sizeof *adapter) {
@@ -292,7 +276,7 @@ void initialize(Mod& m, void* h, Init init) {
 }
 void configurePlugins(bool reloadRequested) {
     auto& s=state();
-    if (s.extendedLuau) logLine("loader", "extended Luau: %s",s.api.luau ? "provider ready" : "full VM provider unavailable");
+    if (s.options.extendedLuau) logLine("loader", "extended Luau: %s",s.api.luau ? "provider ready" : "full VM provider unavailable");
     // Bind ownership during initialization even without hot reload. A failed
     // initializer must not leave new functions in future script environments.
     if (s.api.luau && s.api.LuauFunction) {
@@ -373,7 +357,7 @@ void pollReload() {
         else notify("Reloaded "+m.id+".dylib");
     }
 }
-void load(NSDictionary* spec, const fs::path& root) {
+void load(NSDictionary* spec) {
     auto& s = state();
     string id = [spec[@"id"] UTF8String];
     for (NSString* dep in spec[@"requires"]) {
@@ -385,18 +369,16 @@ void load(NSDictionary* spec, const fs::path& root) {
     }
     auto key = modKey(id);
     Mod& m = s.mods[key];
-    m.settings.file = root / "mod_configs" / (id + ".ini");
+    std::vector<cfg::Setting> settings;
     m.subscriber.name = s.mods.find(key)->first.c_str();
     for (int ev = 1; ev < ML_EVENT_COUNT; ++ev)
         if ([spec[@"events"] containsObject:@(dtm::events::name(ev))]) m.subscriber.events |= 1u << ev;
     for (NSString* name in spec[@"order"]) {
-        auto k = dtm::canonical(name.UTF8String);
         string help = [spec[@"help"][name] UTF8String] ?: "";
         for (char& c : help) if (c == '\n' || c == '\r') c = ' ';
-        m.settings.order.push_back(k);
-        m.settings.entries[k] = {name.UTF8String,[spec[@"defaults"][name] UTF8String],help};
+        settings.push_back({name.UTF8String,[spec[@"defaults"][name] UTF8String],help});
     }
-    if (!m.settings.order.empty() && !m.settings.refresh(true)) {
+    if (!dtm::settings::declare(id,settings)) {
         logLine(id.c_str(), "skipped: cannot safely read or initialize settings");
         return;
     }
@@ -493,19 +475,15 @@ __attribute__((constructor)) static void start() {
         std::error_code ec;
         fs::create_directories(root / "mod_configs", ec);
         if (ec) { logLine("loader", "cannot create mod_configs"); return; }
-        dtm::Settings config;
-        config.file=root/"mod_configs/mod_loader.ini";
-        const bool valid=config.refresh();
-        auto enabled=[&](const char* name){return valid && dtm::canonical(config.values[name])=="true";};
-        s.extendedLuau=enabled("extended luau");
+        s.options=dtm::settings::initialize(root,configLog);
         setupApi();
         logLine("loader", "macOS v%s", s.api.loader_version);
         if (!connectEngine(plan[@"adapter"])) return;
         logLine("loader", "MLApi %d; engine=%d tick=%d frame=%d fleet=%s", ML_API_VERSION,
                 s.api.engine, s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
         dtm::events::initialize(s.api,s.bridge,s.extraEvents);
-        configurePlugins(enabled("modder mode") && enabled("hot reload"));
-        for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
+        configurePlugins(s.options.reload);
+        for (NSDictionary* spec in plan[@"mods"]) load(spec);
         // Refresh the capability log after all mods have had a chance to bind.
         for (const auto& [id,mod] : s.mods) if (!mod.loaded) logLine(id.c_str(), "not active");
         if (s.start) s.start(&s.sink);

@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "input.hpp"
+#include "settings.hpp"
 #include <array>
 
 namespace {
@@ -28,21 +29,33 @@ const char* button(NSEvent* e) {
     };
     return e.keyCode < codes.size() ? codes[e.keyCode] : nullptr;
 }
-const MLApi* api;
+unsigned modifiers(NSEventModifierFlags flags) {
+    return ((flags & NSEventModifierFlagControl) ? Input::Ctrl : 0) |
+           ((flags & NSEventModifierFlagOption) ? Input::Alt : 0) |
+           ((flags & NSEventModifierFlagShift) ? Input::Shift : 0) |
+           ((flags & NSEventModifierFlagCommand) ? Input::Command : 0);
+}
 int query(const char* mod, const char* name, bool edge) {
     if (!NSThread.isMainThread || !mod || !name || !NSApp.active || !NSApp.keyWindow) return 0;
     if (input().held.empty()) {
         if (edge) input().previous.erase({mod,name});
         return 0;
     }
-    char text[256]{};
-    int n = api->Setting(mod, name, text, sizeof text);
-    if (n <= 0 || n >= int(sizeof text)) return 0;
-    return input().query(mod, name, text, edge);
+    return input().query(mod,name,dtm::settings::hotkeys(mod,name),edge);
 }
+}
+bool matchesSpawnerShortcut(NSEvent* event) {
+    auto key=button(event);
+    if (!key) return false;
+    Input snapshot;
+    snapshot.held.insert(key);
+    snapshot.modifiers=modifiers(event.modifierFlags);
+    auto keys=dtm::settings::hotkeys("mod_loader","spawner menu");
+    static const auto alternative=dtm::parseKey("Ctrl+Shift+F");
+    return dtm::pressed(snapshot,keys,false) ||
+           (keys.n==1 && cfg::Name(keys)=="F10" && dtm::pressed(snapshot,alternative,false));
 }
 void setupMacInput(MLApi& table) {
-    api = &table;
     table.KeyHeld = [](const char* m, const char* k) { return query(m,k,false); };
     table.KeyPressed = [](const char* m, const char* k) { return query(m,k,true); };
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -54,12 +67,8 @@ void setupMacInput(MLApi& table) {
                     NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp;
         [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent*(NSEvent* e) {
             if (!NSApp.active || !NSApp.keyWindow) return e;
-            auto flags = e.modifierFlags;
             auto& in = input();
-            in.modifiers = ((flags & NSEventModifierFlagControl) ? Input::Ctrl : 0) |
-                           ((flags & NSEventModifierFlagOption) ? Input::Alt : 0) |
-                           ((flags & NSEventModifierFlagShift) ? Input::Shift : 0) |
-                           ((flags & NSEventModifierFlagCommand) ? Input::Command : 0);
+            in.modifiers=modifiers(e.modifierFlags);
             if (e.type == NSEventTypeFlagsChanged) return e;
             if (auto key = button(e)) {
                 if (e.type == NSEventTypeKeyDown || e.type == NSEventTypeOtherMouseDown) in.held.insert(key);

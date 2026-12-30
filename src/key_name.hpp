@@ -1,9 +1,9 @@
 #pragma once
-#include <array>
-#include <string>
+#include "../upstream/DirtTownModLoader/src/mod_config.h"
 namespace dtm {
-// Implemented in platform/macos/keys.cpp using the pinned Windows parser.
-std::array<std::string,4> bindings(const std::string& text);
+struct Input;
+cfg::Hotkey parseKey(const std::string& text);
+bool pressed(const Input& input,const cfg::Hotkey& key,bool shiftFree);
 std::string keyName(const std::string& text);
 std::string canonical(const std::string& text);
 }

@@ -6,6 +6,7 @@ VEIL_FLAGS := $(FLAGS) -I$(PORT) -fvisibility=hidden -Werror
 MANIFEST_PORT := $(PORT)/manifest.o
 LAUNCH_PORT := -import-objc-header platform/macos/manifest.h $(MANIFEST_PORT) -lc++
 KEY_PORT := $(PORT)/keys.o
+SETTINGS_PORT := $(PORT)/settings.o
 EVENT_PORT := $(PORT)/events.o
 CATALOG_PORT := $(PORT)/catalog.o
 RENDER_PORT := $(PORT)/kit_light.o $(PORT)/render.o
@@ -20,7 +21,10 @@ $(MANIFEST_PORT): platform/macos/manifest.mm platform/macos/manifest.h platform/
 $(EVENT_PORT): platform/macos/events.cpp src/events.hpp $(VEIL)/src/ml_api.cpp include/adapter.h $(HEADERS) $(VEIL_INPUTS) | verify-veilednet
 	$(CXX) $(VEIL_FLAGS) -c $< -o $@
 
-$(KEY_PORT): platform/macos/keys.cpp src/key_name.hpp compat/win32/virtual-keys.hpp $(VEIL)/src/mod_config.cpp $(VEIL)/src/mod_config.h $(VEIL_INPUTS) | verify-veilednet
+$(SETTINGS_PORT): platform/macos/settings.mm src/settings.hpp compat/win32/config-files.hpp platform/macos/patches/settings.patch $(VEIL)/src/mod_config.cpp $(VEIL)/src/mod_config.h $(VEIL_INPUTS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -std=c++20 -fobjc-arc -c $< -o $@
+
+$(KEY_PORT): platform/macos/keys.cpp src/input.hpp src/key_name.hpp $(HEADERS) compat/win32/virtual-keys.hpp $(VEIL)/src/mod_config.cpp $(VEIL)/src/mod_config.h $(VEIL_INPUTS) | verify-veilednet
 	$(CXX) $(VEIL_FLAGS) -c $< -o $@
 
 $(CATALOG_PORT): platform/macos/catalog.cpp src/fyf/station.hpp src/fyf/services.hpp $(VEIL)/src/kit_catalog.h $(VEIL)/src/kit.h $(VEIL)/src/kit_bring.h $(VEIL)/src/kit_spawner.cpp $(VEIL_INPUTS) | verify-veilednet
@@ -36,7 +40,11 @@ $(PORT)/test-catalog: $(VEIL)/tests/catalog.cpp $(VEIL)/src/kit_catalog.h $(VEIL
 	patch -s -F 0 -o $(PORT)/catalog-test.cpp $< < platform/macos/patches/catalog-test.patch
 	$(CXX) $(VEIL_FLAGS) -I$(VEIL)/tests -include compat/win32/catalog-test.hpp $(PORT)/catalog-test.cpp -o $@
 
-test-veilednet: $(PORT)/test-catalog build/render-bindings build/placement-check
+$(PORT)/test-config: tests/config-port.cpp $(SETTINGS_PORT) $(KEY_PORT)
+	$(CXX) $(VEIL_FLAGS) $< $(SETTINGS_PORT) $(KEY_PORT) -framework Foundation -o $@
+
+test-veilednet: $(PORT)/test-catalog $(PORT)/test-config build/render-bindings build/placement-check
 	./$(PORT)/test-catalog
+	./$(PORT)/test-config
 	./build/render-bindings
 	./build/placement-check

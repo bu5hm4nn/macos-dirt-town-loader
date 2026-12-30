@@ -1,0 +1,18 @@
+--- src/mod_config.cpp
++++ src/mod_config.cpp
+@@ -173,7 +173,8 @@
+     FILE* f = _wfopen(p.c_str(), L"rb");
+     if (!f) return;
+-    char line[1024];
++    size_t bytes = 0;
++    char* line = nullptr;
+     bool first = true;
+-    while (fgets(line, sizeof line, f)) {
+-        std::string l = line;
++    while ((line = fgetln(f, &bytes))) {
++        std::string l(line, bytes);
+         if (first && l.size() >= 3 && (unsigned char)l[0] == 0xEF && (unsigned char)l[1] == 0xBB && (unsigned char)l[2] == 0xBF) l.erase(0, 3);
+@@ -413,3 +414,2 @@
+-    TurnOnOldDefault(game / "mod_configs" / "mod_loader.ini");
+     std::map<std::string,std::string> values;
+     ReadInto(game / "mod_configs" / "mod_loader.ini", values);

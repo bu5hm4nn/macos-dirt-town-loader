@@ -11,9 +11,9 @@ build/dtm: src/Launch.swift $(MANIFEST_PORT)
 	mkdir -p $(@D)
 	$(SWIFTC) $< $(LAUNCH_PORT) -o $@
 
-build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/reload.hpp src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(KEY_PORT) $(EVENT_PORT) $(HEADERS)
+build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/reload.hpp src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(KEY_PORT) $(SETTINGS_PORT) $(EVENT_PORT) $(HEADERS)
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) -DDTM_LOADER_VERSION='"$(shell head -n 1 VERSION)"' -dynamiclib -fobjc-arc -framework AppKit src/loader.mm src/world.mm src/input.mm src/hud.mm src/paper.mm $(KEY_PORT) $(EVENT_PORT) -o $@.tmp
+	$(CXX) $(FLAGS) -DDTM_LOADER_VERSION='"$(shell head -n 1 VERSION)"' -dynamiclib -fobjc-arc -framework AppKit src/loader.mm src/world.mm src/input.mm src/hud.mm src/paper.mm $(KEY_PORT) $(SETTINGS_PORT) $(EVENT_PORT) -o $@.tmp
 	mv -f $@.tmp $@
 
 build/hud-test: tests/hud.mm src/hud.mm src/paper.mm src/hud.hpp $(HEADERS)

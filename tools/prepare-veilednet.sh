@@ -47,8 +47,27 @@ section manifest.cpp '            std::vector<cfg::Setting> st;' '            if
 {
     section mod_config.cpp 'std::string Trim(' 'const FileDef* Def('
     section mod_config.cpp '// ---- keys' '// ---- the files'
-    section mod_config.cpp 'std::string Name(const Hotkey&' 'std::string Get(const char*'
+    section mod_config.cpp 'bool Held(const Hotkey&' 'std::string Get(const char*'
 } > "$work/hotkeys.inc"
+# Select a single top-level definition through its unindented closing brace.
+definition() {
+    LC_ALL=C awk -v begin="$2" -v original="$base/src/$1" '
+        index($0,begin)==1 {starts++; active=1; print "#line " NR " \"" original "\""}
+        active {print; if ($0=="}") {stops++; active=0}}
+        END {if (starts!=1 || stops!=1 || active) exit 1}
+    ' "${3:-$base/src/$1}" || { echo "Review function boundary in $1: $2" >&2; exit 1; }
+}
+patch -s -F 0 -o "$work/mod_config.cpp" "$base/src/mod_config.cpp" < platform/macos/patches/settings.patch
+{
+    section mod_config.cpp 'struct Entry {' 'LogFn Log ='
+    section mod_config.cpp 'const FileDef* Def(' '// ---- keys'
+    section mod_config.cpp 'struct Cache {' '// a key' "$work/mod_config.cpp"
+    definition mod_config.cpp 'bool AnyKey('
+    definition mod_config.cpp 'void Declare('
+    definition mod_config.cpp 'Hotkey Key('
+    definition mod_config.cpp 'std::string Get('
+    definition mod_config.cpp 'void ReadOptions(' "$work/mod_config.cpp"
+} > "$work/settings.inc"
 section kit_spawner.cpp 'const uint64_t kTabType[]' 'int g_tab =' > "$work/spawner-tabs.inc"
 {
     section ml_api.cpp 'const char* const kNames[' 'bool g_wanted['
@@ -59,7 +78,7 @@ section kit_spawner.cpp 'const uint64_t kTabType[]' 'int g_tab =' > "$work/spawn
     section ml_api.cpp 'void Frame(' 'int Cards('
     section ml_api.cpp 'bool DropModule(' 'const char* TakeToast('
 } > "$work/events.inc"
-for f in hotkeys.inc spawner-tabs.inc events.inc manifest.inc declare-settings.inc; do
+for f in hotkeys.inc settings.inc spawner-tabs.inc events.inc manifest.inc declare-settings.inc; do
     if ! cmp -s "$work/$f" "$out/$f"; then mv "$work/$f" "$out/$f"; fi
 done
 printf 'Verified veilednet %s (unaltered upstream source)\n' "$rev"

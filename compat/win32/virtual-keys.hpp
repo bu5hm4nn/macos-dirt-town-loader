@@ -1,10 +1,10 @@
 #pragma once
-// Windows virtual key constants used solely by veilednet's key parser. The
+// Windows virtual key constants used by veilednet's parser and matcher. The
 // Mac event monitor still reads only this application's key and mouse events.
 namespace cfg {
 enum : unsigned short {
     VK_MBUTTON=4, VK_XBUTTON1=5, VK_XBUTTON2=6, VK_BACK=8, VK_TAB=9,
-    VK_RETURN=13, VK_PAUSE=19, VK_CAPITAL=20, VK_SPACE=32, VK_PRIOR=33,
+    VK_RETURN=13, VK_SHIFT=16, VK_CONTROL=17, VK_MENU=18, VK_PAUSE=19, VK_CAPITAL=20, VK_SPACE=32, VK_PRIOR=33,
     VK_NEXT=34, VK_END=35, VK_HOME=36, VK_LEFT=37, VK_UP=38, VK_RIGHT=39,
     VK_DOWN=40, VK_INSERT=45, VK_DELETE=46, VK_NUMPAD0=96, VK_NUMPAD9=105,
     VK_MULTIPLY=106, VK_ADD=107, VK_SUBTRACT=109, VK_DECIMAL=110, VK_DIVIDE=111,

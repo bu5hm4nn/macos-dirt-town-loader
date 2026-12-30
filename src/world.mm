@@ -191,7 +191,8 @@ auto luauRetirement() -> decltype(DTMWorldV1::retireFunctions) {
     return host && host->size >= offsetof(DTMWorldV1,removeMachine) ? host->retireFunctions : nullptr;
 }
 
-void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau) {
+bool matchesSpawnerShortcut(NSEvent* event);
+void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau, bool spawner) {
     if (!w || w->version != 1 || w->size < offsetof(DTMWorldV1,water) || !w->generation || !w->slots ||
         !w->machine || !w->name || !w->canChange) return;
     host = w;
@@ -226,13 +227,12 @@ void setupWorld(MLApi& table, const DTMWorldV1* w, bool extendedLuau) {
         if (w->move && !w->registerFunction("loader", "world", "move", worldMove))
             table.Log("loader", "world.move registration refused");
     }
-    if (w->menuOpen && (w->bring || w->sendBack || w->deliver)) {
+    if (spawner && w->menuOpen && (w->bring || w->sendBack || w->deliver)) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent* event) {
                 auto flags=event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
                                                  NSEventModifierFlagOption | NSEventModifierFlagControl);
-                bool shortcut=(event.keyCode==109 && !flags) ||
-                    (event.keyCode==3 && flags==(NSEventModifierFlagControl | NSEventModifierFlagShift));
+                bool shortcut=matchesSpawnerShortcut(event);
                 auto key=event.keyCode;
                 bool navigation=dtm::nowMs()<captureUntil && !flags && (key==126 || key==125 || key==36 || key==76 || key==53 || key==123 || key==124 || (orderKey && key==16) || (categoryKey && (key==48 || key==1)));
                 if ((shortcut || navigation) && NSApp.active && NSApp.keyWindow) {
