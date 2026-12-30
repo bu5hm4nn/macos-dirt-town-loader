@@ -11,6 +11,7 @@ struct LaunchError: Error, CustomStringConvertible {
 struct Plugin: Encodable {
     let id: String
     let path: String
+    var dataOnly = false
     var events: [String] = []
     var defaults: [String: String] = [:]
     var help: [String: String] = [:]
@@ -24,6 +25,7 @@ struct Plan: Encodable {
     let game: String
     let root: String
     let mods: [Plugin]
+    let overrides: [String:String]
 }
 
 // A deliberately small TOML profile. Never silently skip an unsupported directive.
@@ -118,6 +120,69 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
     return plugin
 }
 
+// Collect only loose data from explicitly selected packages. The private
+// host receives files, never a user directory to scan for executable mods.
+func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
+    let fm = FileManager.default
+    var result = [String:String](), owners = [String:String]()
+    var bytes = 0, visited = 0
+    for mod in mods {
+        let folder = root.appendingPathComponent("mods/\(mod.id)")
+        let sub = folder.appendingPathComponent("override")
+        let explicit = fm.fileExists(atPath: sub.path)
+        if !mod.dataOnly && !explicit { continue }
+        var names = Set<String>()
+        func collect(_ dir: URL, _ parts: [String]) throws {
+            // Directory enumeration can return /private/var while Foundation
+            // resolves that same path as /var. Rebuild paths from the validated
+            // root instead of mixing the two spellings in the launch plan.
+            let info = try dir.resourceValues(forKeys: [.isDirectoryKey,.isSymbolicLinkKey])
+            guard parts.count < 16, dir.resolvingSymlinksInPath().path == dir.path,
+                  info.isDirectory == true, info.isSymbolicLink != true else {
+                throw LaunchError("\(mod.id): invalid override directory")
+            }
+            for entry in try fm.contentsOfDirectory(at:dir, includingPropertiesForKeys:nil) {
+                let url = dir.appendingPathComponent(entry.lastPathComponent)
+                visited += 1
+                let name = url.lastPathComponent.lowercased()
+                guard visited <= 8192, !name.contains("\\"), !name.contains(":"), name.rangeOfCharacter(from: .controlCharacters) == nil else {
+                    throw LaunchError("\(mod.id): unsupported override path or too many entries")
+                }
+                if name.hasPrefix(".") { continue }
+                if !explicit && parts.isEmpty && ["mod.toml","readme.txt","readme.md","docs","loader","official","sites"].contains(name) { continue }
+                let info = try url.resourceValues(forKeys: [.isSymbolicLinkKey,.isDirectoryKey,.isRegularFileKey,.fileSizeKey])
+                guard info.isSymbolicLink != true else { throw LaunchError("\(mod.id): symlink in override tree") }
+                let path = parts + [name]
+                if info.isDirectory == true { try collect(url,path); continue }
+                if ["dll","dylib","so","exe","zip"].contains(url.pathExtension.lowercased()) {
+                    if explicit { throw LaunchError("\(mod.id): binaries and packages are not overrides") }
+                    continue
+                }
+                let rel = path.joined(separator:"/")
+                guard info.isRegularFile == true, let size = info.fileSize, size > 0, size <= 256*1024*1024,
+                      rel.utf8.count <= 512, names.insert(rel).inserted else {
+                    throw LaunchError("\(mod.id): invalid or duplicate override \(rel)")
+                }
+                bytes += size
+                guard bytes <= 512*1024*1024 else { throw LaunchError("Combined overrides exceed 512 MiB") }
+                if let previous = owners[rel] {
+                    FileHandle.standardError.write(Data("Override \(rel): \(mod.id) replaces \(previous)\n".utf8))
+                }
+                result[rel] = url.path
+                owners[rel] = mod.id
+            }
+        }
+        try collect(explicit ? sub : folder, [])
+        if mod.dataOnly && names.isEmpty { throw LaunchError("\(mod.id): no loose data files") }
+    }
+    // The pinned source host uses a bounded 64 KiB cache stamp.
+    let prefix = Bundle.main.executableURL!.resolvingSymlinksInPath().deletingLastPathComponent().path.utf8.count
+    guard result.keys.reduce(0, { $0 + prefix + $1.utf8.count + 128 }) <= 60000 else {
+        throw LaunchError("Too many override paths for this host")
+    }
+    return result
+}
+
 func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
     guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
         throw LaunchError("Invalid plugin ID: \(id)")
@@ -129,20 +194,31 @@ func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
     for url in [file, binary] {
         guard url.resolvingSymlinksInPath().path == url.path else { throw LaunchError("Unexpected symlink: \(url.path)") }
     }
+    let fm = FileManager.default
+    let override = folder.appendingPathComponent("override")
+    let layout = windows && fm.fileExists(atPath: override.path)
+    if layout && !fm.fileExists(atPath: file.path) {
+        guard !fm.fileExists(atPath: binary.path), (try? fm.destinationOfSymbolicLink(atPath:file.path)) == nil else {
+            throw LaunchError("\(id): a native plugin requires a regular mod.toml")
+        }
+        return Plugin(id:id,path:"",dataOnly:true)
+    }
     let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let bytes = info.fileSize, bytes <= 1024*1024 else {
         throw LaunchError("\(id): expected a regular manifest up to 1 MiB")
     }
     let contents = try String(contentsOf: file, encoding: .utf8)
-    guard let spec = try manifest(contents.hasPrefix("\u{feff}") ? String(contents.dropFirst()) : contents, id: id, binary: binary, windows: windows) else { return nil }
-    for need in spec.needs + [binary.lastPathComponent] {
+    guard var spec = try manifest(contents.hasPrefix("\u{feff}") ? String(contents.dropFirst()) : contents, id: id, binary: binary, windows: windows) else { return nil }
+    spec.dataOnly = windows && !fm.fileExists(atPath: binary.path) && spec.events.isEmpty && !spec.needs.contains(where: { $0.lowercased().hasSuffix(".dll") || $0.lowercased().hasSuffix(".dylib") })
+    for need in spec.needs + (spec.dataOnly ? [] : [binary.lastPathComponent]) {
         let name = need.replacingOccurrences(of: "\\", with: "/")
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
         guard !name.contains(":"), !name.contains("\0"), !parts.contains(where: { $0.isEmpty || $0 == ".." || $0 == "." }) else {
             throw LaunchError("\(id): unsafe required file")
         }
         let dll = windows && name.lowercased() == id.lowercased() + ".dll"
-        let url = dll ? binary : folder.appendingPathComponent(name)
+        let assetRoot = layout && name != binary.lastPathComponent ? override : folder
+        let url = dll ? binary : assetRoot.appendingPathComponent(name)
         guard (dll || !name.lowercased().hasSuffix(".dll")), url.resolvingSymlinksInPath().path == url.path,
               (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
             throw LaunchError("\(id): unsupported or missing required file \(name)")
@@ -291,7 +367,15 @@ func launch() throws {
     }
     let mods = try resolve(names.compactMap { try plugin(root: root, id: $0, windows: windows) }, game: game)
     guard !mods.isEmpty else { throw LaunchError("No enabled plugins") }
-    let plan = try JSONEncoder().encode(Plan(adapter: adapter, game: game.path, root: root.path, mods: mods))
+    let overrides = windows ? try dataFiles(mods,root:root) : [:]
+    if !overrides.isEmpty {
+        #if DTM_SOURCE_HOST || DTM_TEST_HOST
+        guard macloader != nil else { throw LaunchError("Data overrides require the paired source host") }
+        #else
+        throw LaunchError("Data overrides require dtm-source and its paired source host")
+        #endif
+    }
+    let plan = try JSONEncoder().encode(Plan(adapter: adapter, game: game.path, root: root.path, mods: mods, overrides: overrides))
     guard plan.count <= 128*1024 else { throw LaunchError("Selected manifests exceed the 128 KiB launch plan limit") }
     let inherited = ProcessInfo.processInfo.environment["DYLD_INSERT_LIBRARIES"] ?? ""
     guard inherited.isEmpty || steam != nil else { throw LaunchError("Existing DYLD_INSERT_LIBRARIES") }
@@ -304,7 +388,7 @@ func launch() throws {
     if checkOnly {
         let uuid = try nativeUUID(game)
         let mode = macloader != nil ? "macloader" : (adapter != nil ? "adapter" : "standalone")
-        print("Preflight only: arm64 \(uuid), mode=\(mode), manifests=\(mods.map(\.id).joined(separator: ","))")
+        print("Preflight only: arm64 \(uuid), mode=\(mode), manifests=\(mods.map(\.id).joined(separator: ",")) overrides=\(overrides.count)")
         return
     }
     // Do not inherit activation from the caller. Enable only requested events.

@@ -44,9 +44,9 @@ $(FYF_TEST)/$(FYF_BRIDGE): src/fyf/bridge.cpp $(FYF_HEADERS) build/fyf-game
 	mkdir -p $(@D)
 	$(CXX) $(FYF_FLAGS) -DDTM_FIXTURE_UUID=\"$$(xcrun dwarfdump --uuid build/fyf-game | awk '{print $$2}')\" $< -o $@
 
-$(FYF_TEST)/host.dylib: tests/fyf-host.cpp src/fyf/services.hpp
+$(FYF_TEST)/host.dylib: tests/fyf-host.cpp src/fyf/services.hpp src/fyf/overrides.mm
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) -dynamiclib $< -o $@
+	$(CXX) $(FLAGS) -dynamiclib -fobjc-arc -framework Foundation $< src/fyf/overrides.mm -o $@
 
 $(FYF_TEST)/hello.dylib: tests/fyf-plugin.cpp include/dtm_windows_entry.hpp $(HEADERS)
 	mkdir -p $(@D)

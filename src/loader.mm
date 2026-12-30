@@ -325,7 +325,7 @@ void pollReload() {
     if (now<s.nextPoll) return;
     s.nextPoll=now+500;
     for (auto& [key,m]:s.mods) {
-        if (!m.loaded || m.blocked || !m.watch.ready(now)) continue;
+        if (!m.loaded || !m.image || m.blocked || !m.watch.ready(now)) continue;
         auto notify=[&s,id=m.id](const string& text) { logLine(id.c_str(),"%s",text.c_str()); s.api.Toast(text.c_str()); };
         if (m.hooked || (m.registeredLua && !luauRetirement())) {
             m.blocked=true;
@@ -405,6 +405,11 @@ void load(NSDictionary* spec, const fs::path& root) {
         return;
     }
     m.id=id;
+    if ([spec[@"dataOnly"] boolValue]) {
+        m.loaded=true;
+        logLine(id.c_str(), "data-only package (no native code)");
+        return;
+    }
     fs::path path([spec[@"path"] fileSystemRepresentation]);
     if (s.hot) {
         m.watch.source=path;

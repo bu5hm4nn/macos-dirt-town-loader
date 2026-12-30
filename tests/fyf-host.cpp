@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <dlfcn.h>
 #include <string>
+#include <filesystem>
+#include <fstream>
 
 namespace {
 void (*stepFn)(uintptr_t);
@@ -48,8 +50,29 @@ void ImGui::GetAllocatorFunctions(void* (**alloc)(size_t,void*),void (**release)
     *release = [](void* p,void*) { free(p); };
     *user = nullptr;
 }
+// Exercise the real staging boundary, substituting only the pack builder.
+extern "C" int dtm_build_pack(const char*,const char*,const char*,char*,size_t);
+extern "C" int ml_build_pack(const char*,const char* mods,const char* cache,char* out,size_t size) {
+    namespace fs=std::filesystem;
+    if (fs::path(mods).filename()=="mods") return 0;
+    const auto data=fs::path(mods)/"selected/override";
+    unsigned count=0;
+    for (const auto& file:fs::recursive_directory_iterator(mods)) if (file.is_regular_file()) ++count;
+    assert(count==2);
+    std::string first,second;
+    std::ifstream(data/"lang/sample.toml")>>first;
+    std::ifstream(data/"props.toml")>>second;
+    assert(first=="winner" && second=="base");
+    fs::create_directory(cache);
+    snprintf(out,size,"%s/data.pack",cache);
+    std::ofstream(out)<<"fixture";
+    return 2;
+}
 __attribute__((constructor)) static void launch() {
     assert(getenv("ML_ROOT"));
+    std::string root=getenv("ML_ROOT");
+    char copy[1024]{};
+    dtm_build_pack("fixture",(root+"/mods").c_str(),(root+"/cache").c_str(),copy,sizeof copy);
     auto dir = std::string(getenv("ML_ROOT"))+"/mods/dtm_bridge";
     auto handle = dlopen((dir+"/dtm_bridge.dylib").c_str(),RTLD_LOCAL | RTLD_NOW);
     if (!handle) { fprintf(stderr,"%s\n",dlerror()); abort(); }

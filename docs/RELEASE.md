@@ -32,6 +32,12 @@ bash steam-options.sh machine_info rak_modsettings telemetry
 
 Only selected IDs load. Include dependencies explicitly. Do not place plugins in `macloader/mods/`; that directory belongs to the bridge. The loader creates editable `mod_configs/<id>.ini` files. Native plugins are not sandboxed. Developer hot reload is off by default. Keep it off for normal play: when both `modder mode` and `hot reload` are true in `mod_configs/mod_loader.ini`, the runtime automatically loads replacement builds of selected plugins. Restart after changing those flags.
 
+## Loose data overrides
+
+Use a trusted, unpacked folder such as `mods/terrain_test/override/props.toml`. The path inside `override/` is relative to the game data, **not** to the Steam folder. No dylib or manifest is required for this layout. Include `terrain_test` with your other IDs in `bash steam-options.sh terrain_test machine_info`. Preflight prints the number of selected override paths. Changes require a restart.
+
+The runtime gives Dirt Town a private copy of `data.pack`; Steam's file is not edited. Check `macloader/macloader.log` for `data overrides on`. A normal exit removes the launch's temporary copy. Omit the ID and restart to remove its effects on game data. This does **not** reverse save changes. Back up saves before testing. ZIP discovery, automatic Workshop installation and manifest edits to individual game fields are not supported.
+
 ## Troubleshooting and removal
 
 - **No launch line:** check the reported path, game build and filenames. A mismatched host and launcher must be replaced as a pair. Do not rename a Windows DLL.

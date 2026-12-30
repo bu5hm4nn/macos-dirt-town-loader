@@ -55,6 +55,16 @@ For larger projects use `-include dtm_windows_entry.hpp` **only** on the transla
 
 On Windows run `tools\build-windows-examples.cmd` from an **x64 Visual Studio Developer Command Prompt**. It builds both examples for both reference SDKs under `build\windows-x64\`. No game installation is modified. For a single Windows mod compile its entry source with `/LD /std:c++17 /Iupstream` or `/Iupstream\community`.
 
+## Windows loose-data packages
+
+Use `dtm-source --macloader … --windows-manifest` (the runtime helper supplies these flags). Select every package explicitly. The source host supports three layouts:
+
+- `mods/<id>/override/<game path>` for data alone, with an optional `mod.toml`.
+- `mods/<id>/mod.toml` and `mods/<id>/<game path>` for manifest-based data-only folders. Keep non-game assets out of the flat tree. Top-level manifest/readmes, `docs/`, `loader/`, `official/`, `sites/`, hidden entries, binaries and ZIPs are skipped.
+- `mods/<id>/<id>.dylib` and `mod.toml` plus `override/` for combined plugins and data. `needs` resolves game files under `override/` and maps `<id>.dll` to the native binary beside the manifest. No DLL translation or implicit binary discovery.
+
+Paths are lowercased for matching. Dependencies load first, then explicit selection order; later files win with a conflict notice. Missing required files, symlinks, duplicate case-folded names within a mod and unsupported directives fail preflight. Use regular nonempty files, at most 256 MiB each and 512 MiB combined. Limits also apply to directory depth, path lengths, the host's cache index and the launch plan. Data-only packages cannot request events. Reloading code does not rebuild data. Whole-file overrides only: no ZIP loader, site installer or structured edit engine.
+
 ## Compatibility checklist
 
 - **Live events:** `ML_TICK` after a host site step, `ML_FRAME` inside Dear ImGui, `ML_DRAW_ITEM` before native item preparation, `ML_CAMERA` before the gameplay camera update, and `ML_CAB_SCREEN` before and after cab display drawing. Declare `draw_item`, `camera` or `cab_screen` in `events` to enable the corresponding binding. Draw-item callbacks can run many times per frame. Keep them short, never retain the object or item and do not assume Windows object offsets apply. Cab drawing is not a view-mode indicator. Up to 32 subscriptions per event during initialization. Always handle failure. Other events require a different adapter.

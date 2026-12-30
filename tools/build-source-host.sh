@@ -25,14 +25,19 @@ git -C "$repo" archive "$revision" src include third_party/imgui LICENSE | tar -
         'void ml_devcmd_tick(uintptr_t site) { (void)site; }' > src/no_devcmd.c
     for f in src/*.c; do
         [[ $f != src/devcmd.c ]] || continue
-        xcrun --sdk macosx clang -arch arm64 -O2 -Wall -Wextra -c "$f" -o "obj/${f##*/}.o"
+        flags=(-arch arm64 -O2 -Wall -Wextra)
+        # Only the bootstrap call uses the selection adapter. The upstream
+        # builder and native code-mod discovery retain their own entry points.
+        if [[ $f == src/loader.c ]]; then flags+=(-Dml_build_pack=dtm_build_pack); fi
+        xcrun --sdk macosx clang "${flags[@]}" -c "$f" -o "obj/${f##*/}.o"
     done
     for f in src/*.cpp; do
         "${cxx[@]}" -DNDEBUG -fvisibility=hidden -c "$f" -o "obj/${f##*/}.o"
     done
     "${cxx[@]}" -c "$project/src/fyf/font_catalog.cpp" -o obj/font_catalog.o
+    "${cxx[@]}" -fobjc-arc -fvisibility=hidden -c "$project/src/fyf/overrides.mm" -o obj/overrides.o
     "${cxx[@]}" -dynamiclib -o libdtmodloader.dylib obj/*.o -lobjc -lz \
-        -framework CoreFoundation -framework CoreGraphics -framework ImageIO
+        -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework ImageIO
     codesign --force --sign - libdtmodloader.dylib
     codesign --verify --strict libdtmodloader.dylib
 

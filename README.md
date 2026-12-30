@@ -26,7 +26,8 @@ See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release compar
 | Camera and cab | Live `ML_CAMERA` and paired `ML_CAB_SCREEN` events on the pinned build. Declare `camera` or `cab_screen` to opt in. Native shared calls tested with pass-through wrappers. |
 | [Developer hot reload](docs/SDK.md#developer-hot-reload) | Two live dylib swaps at the main menu, including `MLUnload`, settings persistence and an unchanged Windows Hello example. Disabled by default. Hooks require restart. |
 | Provider-only features | Four remaining SDK events and Luau registration lifetimes have fixture coverage. [Water tools](docs/macloader.md#water-tools-for-developers-opt-in-not-packaged) were verified on Flower Hill using a separate diagnostic VM, not the packaged runtime. |
-| Not available in the runtime | Windows `HookCall`, arbitrary Win32 calls, F10 spawner, extended Luau, multiplayer authority, data overrides and vehicle control. |
+| [Loose data overrides](docs/SDK.md#windows-loose-data-packages) | Selected `override/` files, data-only folders and mixed mods. A live menu test opened a private pack containing the selected marker; the stock pack remained unchanged. |
+| Not available in the runtime | Windows `HookCall`, arbitrary Win32 calls, F10 spawner, extended Luau, multiplayer authority, automatic ZIP discovery, structured data edits and vehicle control. |
 
 Native plugins run with your account's permissions. Load only code you trust. This project is unofficial and is not affiliated with the game’s publisher.
 
