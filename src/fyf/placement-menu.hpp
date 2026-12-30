@@ -83,8 +83,11 @@ inline void menuStep(void (*flushWorld)()) {
             if (!accepted) panel.report("Machine unavailable. Stand on foot and reopen the menu.");
             else {
                 flushWorld();
+                if (pending.slot) {
+                    panel.input(53,time); // close silently; next step still records the readback
+                    return;
+                }
                 panel.report(message ? message : "Site or machine changed before placement.");
-                if (pending.slot) panel.rows.clear();
                 panel.generation=current.generation;
                 return;
             }
@@ -121,7 +124,7 @@ inline void drawPanel(int (*getGui)(MLImGui*)=nullptr) {
         bool close=paper::Title("BRING TO ME");
         {
             paper::Font font(paper::fLabel,16);
-            ImGui::TextUnformatted("Click a machine to bring it 12 m ahead on flat ground.");
+            ImGui::TextUnformatted("Click to bring a machine close. Keep the area clear.");
             ImGui::TextUnformatted("Idle, unattached machines only. Changes autosave.");
         }
         ImGui::Dummy({0,2*scale});

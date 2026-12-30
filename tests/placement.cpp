@@ -6,12 +6,12 @@
 #include <cassert>
 #include <cstdio>
 namespace {
-struct Machine { uintptr_t unused; std::string name; } human{0,"walker"}, vehicle{0,"dozer"};
+struct Machine { uintptr_t unused; std::string name; } human{0,"walker"}, vehicle{0,"dozer"}, obstacle{0,"hauler"};
 uintptr_t machines[]={uintptr_t(&human),0,uintptr_t(&vehicle)};
 alignas(16) unsigned char storage[0x15263]{};
 uintptr_t player=machines[0];
 unsigned placements=0;
-bool steep=false, blocked=false;
+bool steep=false;
 const char* path="build/placement-run.txt";
 }
 uintptr_t ml_site_now=uintptr_t(storage);
@@ -21,12 +21,12 @@ uintptr_t ml_controlled(uintptr_t){ return player; }
 int ml_is_walker(uintptr_t m){return m==machines[0];}
 uintptr_t* ml_machines(uintptr_t,size_t* n){*n=3; return machines;}
 void ml_pose(uintptr_t m,double p[3]) {
-    p[0]=50;p[1]=0;p[2]=m==machines[0]?50:(blocked?63:85);
+    p[0]=50;p[1]=0;p[2]=m==machines[0]?50:(m==machines[1]?55:85);
 }
 void ml_forward(uintptr_t,float f[3]) { f[0]=0; f[1]=0; f[2]=1; }
-float ml_ground(uintptr_t,float x,float){return steep && x>50 ? 3 : 0;}
+float ml_ground(uintptr_t,float,float z){return steep && z>=55.5f ? 3 : 0;}
 int ml_place(uintptr_t site,uintptr_t m,float x,float z,float yaw) {
-    assert(site==ml_site_now && m==machines[2] && x==50 && z==62 && yaw==0);
+    assert(site==ml_site_now && m==machines[2] && x==50 && z==54 && yaw==0);
     ++placements; return 0;
 }
 extern "C" const char* DTMRunLogV1(){return path;}
@@ -63,8 +63,8 @@ static void panelTest() {
     steep=true; frame(36); assert(!submissions); step();
     assert(submissions==1 && panel.status.find("steep")!=std::string::npos && placements==1);
     steep=false; frame(36); step(); step();
-    assert(placements==2 && submissions==2 && panel.rows.empty());
-    frame(53); assert(!panel.open); frame(109); step(); frame(36); panel.clicked-=1; step();
+    assert(placements==2 && submissions==2 && !panel.open && panel.status.empty());
+    frame(109); step(); frame(36); panel.clicked-=1; step();
     assert(submissions==2 && panel.status.find("expired")!=std::string::npos);
     frame(109); assert(!panel.open);
     // Click the second row, not the keyboard selection. Exercise ImGui's real
@@ -86,7 +86,7 @@ static void panelTest() {
     frame(0); io.AddMouseButtonEvent(0,true); frame(0); assert(!panel.requested);
     io.AddMouseButtonEvent(0,false); frame(0);
     assert(panel.selected==1 && panel.requested && submissions==2);
-    step(); step(); assert(submissions==3 && placements==3 && panel.rows.empty());
+    step(); step(); assert(submissions==3 && placements==3 && !panel.open && panel.status.empty());
     frame(53);
     ImGui::DestroyContext(ctx);
     puts("PASS: in-game ImGui draw, single-click placement, Up/Down, Enter, Escape, refusal, retry and stale request rejection");
@@ -110,17 +110,35 @@ int main() {
         placement::Target target{};
         steep=true; assert(!placement::destination(placement::current,3,target));
         assert(strstr(placement::message,"steep")); steep=false;
-        blocked=true; assert(!placement::destination(placement::current,3,target));
-        assert(strstr(placement::message,"already within 8 m")); blocked=false;
+        machines[1]=uintptr_t(&obstacle); assert(!placement::destination(placement::current,3,target));
+        assert(strstr(placement::message,"block")); machines[1]=0;
+        vehicle.name="large_loader";
+        assert(placement::destination(placement::current,3,target) && target.z==54.75f && target.x==50);
+        vehicle.name="hauler";
+        assert(placement::destination(placement::current,3,target) && std::abs(target.z-53.55f)<.001f && std::cos(target.yaw)<-.99);
+        vehicle.name="dozer";
         storage[0x15260]=1; assert(!h->generation() && !h->canChange(3)); storage[0x15260]=0;
         h->menuOpen(1); assert(!h->bring(3)); h->menuOpen(0);
         assert(h->bring(3) && !h->bring(3));
     });
     assert(placements==1 && !w->generation() && !w->bring(3));
-    assert(placement::pending.slot==3 && placement::pending.before==23);
+    assert(placement::pending.slot==3 && placement::pending.before==31);
     placement::flush(ml_site_now,[]{assert(placement::pending.slot==0);});
     assert(placements==1);
-    puts("PASS: opt-in placement scope, site, sparse slots, model, occupancy, slope, authority and one action per menu");
+    placement::Search search{50,0,50,0,1,{0,0,100,100},placement::footprint("dozer"),{}};
+    auto level=[](double,double){return 0.;};
+    placement::Target target{};
+    assert(!search.find(target,level) && target.side==0 && target.ahead==4);
+    search.obstacles={{52,54,.5}};
+    assert(!search.find(target,level) && target.side<0 && target.ahead==4);
+    search.obstacles.clear();
+    auto rough=[](double,double z){return z<52.2 ? 2. : 0.;};
+    assert(!search.find(target,rough) && target.ahead>4 && target.side==0);
+    search.fx=1; search.fz=0;
+    assert(!search.find(target,level) && target.x==54 && target.z==50);
+    search.bounds.x1=57;
+    assert(strstr(search.find(target,level),"edge"));
+    puts("PASS: close placement, three stock footprints, rotated terrain, offset fallback, obstruction, slope and authority");
 #ifdef DTM_TEST_PANEL
     panelTest();
 #endif

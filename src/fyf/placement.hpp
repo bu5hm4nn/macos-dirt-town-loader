@@ -2,6 +2,7 @@
 // Opt-in experiment for existing stock machines. No orders, removals, station
 // transactions or multiplayer. Never call the host with plugin-supplied pointers.
 #include "gameplay.hpp"
+#include "placement-search.hpp"
 #include "services.hpp"
 #include "session.hpp"
 #include "world.h"
@@ -55,7 +56,6 @@ inline bool playing() {
     std::ifstream input(path);
     return input && dtm::gameplay(input);
 }
-struct Target { float x,z,yaw; };
 // Copy only scalar observations. Re-resolve the model and slot at the next
 // step; never reuse an old site or machine pointer, even for diagnostics.
 struct Observation { uint64_t slot=0; Target target{}; double before=0; char model[32]{}; };
@@ -82,8 +82,7 @@ inline bool destination(const Scope& s,uint64_t id,Target& target) {
     ml_pose(player,p); ml_forward(player,f);
     double length=std::hypot(f[0],f[2]);
     if (!(length>.1 && length<1.1) || !std::isfinite(p[1])) return refuse("Walker direction unavailable. Walk forward and retry.");
-    target={float(p[0]+12*f[0]/length),float(p[2]+12*f[2]/length),std::atan2(f[0],f[2])};
-    if (!(std::abs(target.x)<100000 && std::abs(target.z)<100000)) return refuse("Invalid target coordinates.");
+    if (!(std::abs(p[0])<100000 && std::abs(p[2])<100000)) return refuse("Invalid walker coordinates.");
     // Reject the map edge and steep changes. This is not a collision test for
     // scenery: the operator must choose a clear area and an unattached vehicle.
     auto bytes=reinterpret_cast<const unsigned char*>(s.site+0x3708);
@@ -91,25 +90,23 @@ inline bool destination(const Scope& s,uint64_t id,Target& target) {
     std::memcpy(&x0,bytes+0xac,4); std::memcpy(&z0,bytes+0xb0,4);
     std::memcpy(&width,bytes+0x8c,4); std::memcpy(&height,bytes+0x90,4); std::memcpy(&cell,bytes+0x9c,4);
     if (!(cell>=.05 && cell<=1) || width>16384 || height>16384) return refuse("Unsupported terrain grid.");
-    double x=target.x-x0*double(cell),z=target.z-z0*double(cell);
-    if (x<6 || z<6 || x+6>width*cell || z+6>height*cell) return refuse("Target too close to the map edge. Face inland.");
-    float ground=ml_ground(s.site,target.x,target.z);
-    if (!std::isfinite(ground)) return refuse("Ground height unavailable at the target.");
-    if (std::abs(ground-p[1])>5) return refuse("Target height differs by more than 5 m. Find level ground.");
-    for (int dx:{-4,0,4}) for (int dz:{-4,0,4}) {
-        float y=ml_ground(s.site,target.x+dx,target.z+dz);
-        if (!std::isfinite(y)) return refuse("Ground height unavailable around the target.");
-        if (std::abs(y-ground)>1) return refuse("Target too steep: over 1 m of height change nearby.");
-    }
+    double xmin=x0*double(cell),zmin=z0*double(cell);
+    Search search{p[0],p[1],p[2],f[0]/length,f[2]/length,
+        {xmin,zmin,xmin+width*cell,zmin+height*cell},footprint(s.name(id)),{}};
     size_t count=0;
     auto list=ml_machines(s.site,&count);
     if (!list || count>4096) return refuse("Machine list unavailable.");
-    for (size_t i=0;i<count;++i) if (list[i]) {
+    const auto moving=s.at(id);
+    for (size_t i=0;i<count;++i) if (list[i] && list[i]!=player && list[i]!=moving) {
         double q[3]{}; ml_pose(list[i],q);
-        double distance=std::hypot(q[0]-target.x,q[2]-target.z);
-        if (!std::isfinite(distance)) return refuse("Cannot verify nearby machine positions.");
-        if (distance<=8) return refuse(i+1==id ? "Selected machine is already within 8 m of the target." : "Another machine is within 8 m of the target.");
+        if (!std::isfinite(q[0]) || !std::isfinite(q[2])) return refuse("Cannot verify nearby machine positions.");
+        if (std::hypot(q[0]-p[0],q[2]-p[2])>30) continue;
+        auto size=footprint(s.name(i+1));
+        double radius=ml_is_walker(list[i]) ? .6 : (size.halfWidth>0 ? size.radius() : 8.);
+        search.obstacles.push_back({q[0],q[2],radius});
     }
+    if (auto reason=search.find(target,[&](double x,double z){return ml_ground(s.site,float(x),float(z));}))
+        return refuse(reason);
     return true;
 }
 inline int bring(uint64_t id) {
@@ -129,8 +126,7 @@ inline int bring(uint64_t id) {
         return refuse("The game declined placement.");
     }
     pending=sample;
-    ml_log("DTM: placement submitted for slot %llu, 12 m ahead",(unsigned long long)id);
-    message="Placement requested 12 m ahead.";
+    ml_log("DTM: placement submitted for slot %llu, origin %.2f m ahead, %.2f m lateral",(unsigned long long)id,t.ahead,t.side);
     return 1;
 }
 inline const DTMWorldV1* provider() {
