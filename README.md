@@ -9,7 +9,7 @@ Build native macOS plugins using the Windows **MLApi v5** SDK. A compatible plug
 | Run the examples | [Runtime setup and removal](docs/RELEASE.md) · [GitHub releases](https://github.com/bu5hm4nn/macos-dirt-town-loader/releases) |
 | Port or write a mod | [SDK quickstart](docs/SDK.md) · [Machine Info source](examples/machine_info/machine_info.cpp) |
 | Build a Mac plugin without a Mac | [GitHub Actions guide for authors and testers](docs/GITHUB_ACTIONS.md) · [Workflow template](.github/workflows/build-mac-mod.yml) |
-| Build from source or contribute | [Build, test and package](SETUP.md) |
+| Build from source or contribute | [Build, test and package](SETUP.md) · [Shared upstream sources and platform adapters](docs/SOURCE_PORT.md) |
 
 See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release comparison.
 
@@ -33,6 +33,6 @@ Native plugins run with your account's permissions. Load only code you trust. Th
 
 ## How it fits together
 
-The launcher checks the game build and paired source host, then starts the native game. The [Follow Your Feet v0.13.0 host](https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-/tree/cef1545088307da676145b22593a00eaa743406b) supplies game integration. A single guest bridge translates its callbacks into MLApi. Your mod does **not** need the host SDK. The native loader only loads plugins named in the launch options.
+The Mac build now compiles parts of veilednet's original loader, including event dispatch, render wrappers and hotkey parsing. It is still a partial source port. The launcher checks the game build and paired source host, then starts the native game. The [Follow Your Feet v0.13.0 host](https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-/tree/cef1545088307da676145b22593a00eaa743406b) supplies game integration. A single guest bridge translates its callbacks into MLApi. Your mod does **not** need the host SDK. The native loader only loads plugins named in the launch options.
 
 [MIT license](LICENSE). Third-party notices: [veilednet](upstream/LICENSE), [Fabinext](upstream/community/LICENSE), [Follow Your Feet](src/fyf/LICENSE), [DrRak72](upstream/mod-settings/LICENSE) and [setting parser](upstream/mod-settings/third_party/veil-sdk/LICENSE). Runtime archives also include the bundled Dear ImGui license.

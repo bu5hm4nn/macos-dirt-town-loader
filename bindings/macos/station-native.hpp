@@ -1,6 +1,6 @@
 #pragma once
-#include "station.hpp"
-#include "services.hpp"
+#include "../../src/fyf/station.hpp"
+#include "../../src/fyf/services.hpp"
 #include <CommonCrypto/CommonDigest.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>

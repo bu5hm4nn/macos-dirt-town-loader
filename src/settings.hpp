@@ -1,4 +1,5 @@
 #pragma once
+#include "key_name.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -10,17 +11,6 @@ namespace dtm {
 inline std::string trim(const std::string& s) {
     auto first = s.find_first_not_of(" \t\r");
     return first == std::string::npos ? "" : s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
-}
-inline std::string canonical(const std::string& s) {
-    std::string result;
-    bool space = false;
-    for (unsigned char c : s) {
-        if (c == ' ' || c == '\t' || c == '_') { space = true; continue; }
-        if (space && !result.empty()) result += ' ';
-        space = false;
-        result += char(c >= 'A' && c <= 'Z' ? c+32 : c);
-    }
-    return result;
 }
 struct Settings {
     using Clock = std::chrono::steady_clock;

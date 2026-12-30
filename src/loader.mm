@@ -50,7 +50,7 @@ struct State {
     void (*start)(const DTMEngineSink*) = nullptr;
     DTMPlayerPosFn playerPos = nullptr;
     const DTMFleetV1* fleet = nullptr;
-    dtm::Events events;
+    uint32_t extraEvents=0;
     DTMSharedCall camera{}, cab{};
     MLApi api{};
 };
@@ -101,35 +101,27 @@ bool config(const char* id, const char* name, string& value, bool write) {
     value = v == settings.values.end() || v->second.empty() ? def->second.fallback : v->second;
     return true;
 }
-// MLApi returns the full byte count, even for length probes and truncated buffers.
-int copyText(const string& value, char* out, int n) {
-    if (out && n > 0) snprintf(out, size_t(n), "%s", value.c_str());
-    return int(value.size());
-}
 int setting(const char* id, const char* key, char* out, int n) {
     string value;
     if (!config(id, key, value, false)) value.clear();
-    return copyText(value, out, n);
+    return dtm::events::Copy(value, out, n);
 }
 int subscribe(const char* id, int event, void* fn) {
     auto& s = state();
     if ((s.hot && !pthread_main_np()) || !fn || !id || s.initializing.empty() || s.initializing != id) return 0;
-    return s.events.add(s.mods.at(modKey(id)).subscriber, s.bridge, event, fn);
+    return dtm::events::add(s.mods.at(modKey(id)).subscriber,event,fn);
 }
-template<int Event, typename... Args> void emit(Args... args) {
+template<auto Dispatch, typename... Args> void emit(Args... args) {
     auto& s = state();
     if (s.hot && pthread_main_np() && s.replacing) return;
     Delivery delivery;
-    s.events.each(Event, s.api, [&](void* fn) { reinterpret_cast<void(*)(Args...)>(fn)(args...); });
+    Dispatch(args...);
 }
 uint64_t trailerMask(uintptr_t trailer, uint32_t body, uint64_t mask) {
     auto& s = state();
     if (s.hot && pthread_main_np() && s.replacing) return mask;
     Delivery delivery;
-    s.events.each(ML_TRAILER_MASK, s.api, [&](void* fn) {
-        mask = reinterpret_cast<decltype(&trailerMask)>(fn)(trailer, body, mask);
-    });
-    return mask;
+    return dtm::events::TrailerMask(trailer,body,mask);
 }
 // Use the main Mach-O image's UUID, not a Steam branch or a stale run log.
 // This identifies a build; it does not certify any engine interface.
@@ -185,7 +177,7 @@ void setupApi() {
     a.KeyName = [](const char* id, const char* key, char* out, int n) {
         string value;
         if (!config(id, key, value, false)) value.clear();
-        return copyText(dtm::keyName(value), out, n);
+        return dtm::events::Copy(dtm::keyName(value), out, n);
     };
     setupHud(a);
     a.FreeMouse = [](const char*, int) {};
@@ -262,18 +254,18 @@ bool connectEngine(NSString* path) {
     if (adapter->freeMouse) a.FreeMouse = adapter->freeMouse;
     setupWorld(a, adapter->world,s.extendedLuau);
     if (adapter->size >= offsetof(DTMEngineAdapter, extraEvents) + sizeof adapter->extraEvents)
-        s.events.extra = adapter->extraEvents;
+        s.extraEvents = adapter->extraEvents;
     if (adapter->size >= sizeof *adapter) {
-        if (s.events.extra & (1u << ML_CAMERA)) s.camera = adapter->cameraCall;
-        if (s.events.extra & (1u << ML_CAB_SCREEN)) s.cab = adapter->cabCall;
+        if (s.extraEvents & (1u << ML_CAMERA)) s.camera = adapter->cameraCall;
+        if (s.extraEvents & (1u << ML_CAB_SCREEN)) s.cab = adapter->cabCall;
         if (s.camera.site && s.camera.site == s.cab.site) {
             logLine("adapter", "rejected: ambiguous shared call IDs");
             return false;
         }
     }
     s.sink = {1, sizeof(DTMEngineSink), a.game_id, s.uuid.c_str(), DTMTick, DTMFrame, DTMWorldFlush,
-              emit<ML_DRAW_ITEM>, emit<ML_TRAILER_ITEM>, trailerMask, emit<ML_PHYSICS_STEP>,
-              emit<ML_MACHINE_PANEL>, emit<ML_CAB_SCREEN>, emit<ML_CAMERA>,
+              emit<dtm::events::DrawItem>, emit<dtm::events::TrailerItem>, trailerMask, emit<dtm::events::PhysicsStep>,
+              emit<dtm::events::MachinePanel>, emit<dtm::events::CabScreen>, emit<dtm::events::Camera>,
               [](int ev) -> void* { return ev == ML_CAMERA ? state().camera.eventWrapper :
                                            ev == ML_CAB_SCREEN ? state().cab.eventWrapper : nullptr; }};
     s.start = adapter->start;
@@ -287,13 +279,13 @@ void initialize(Mod& m, void* h, Init init) {
     const auto camera = s.camera, cab = s.cab;
     s.initializing = m.id;
     m.image = h;
-    m.subscriber.failures = 0;
     bool ok = false;
     try { ok = init() != 0; } catch (...) { logLine(m.id.c_str(), "exception in MLModInit"); }
     s.initializing.clear();
     m.loaded = ok;
+    if (ok && m.hooked) dtm::events::pin(m.subscriber);
     if (!ok) {
-        s.events.rollback(m.subscriber); s.camera = camera; s.cab = cab;
+        dtm::events::rollback(m.subscriber); s.camera = camera; s.cab = cab;
         if (m.registeredLua && luauRetirement()) luauRetirement()(m.id.c_str());
     }
     logLine(m.id.c_str(), "%s", ok ? "initialized" : "initialization rejected");
@@ -355,7 +347,10 @@ void pollReload() {
             m.blocked=true; dlclose(h);
             notify("MLUnload failed; restart for "+m.id); continue;
         }
-        s.events.rollback(m.subscriber);
+        if (!dtm::events::rollback(m.subscriber)) {
+            m.blocked=true; dlclose(h);
+            notify("Callbacks still active; restart for "+m.id); continue;
+        }
         s.api.FreeMouse(m.id.c_str(),0);
         m.loaded=false;
         if (m.registeredLua) {
@@ -393,7 +388,7 @@ void load(NSDictionary* spec, const fs::path& root) {
     m.settings.file = root / "mod_configs" / (id + ".ini");
     m.subscriber.name = s.mods.find(key)->first.c_str();
     for (int ev = 1; ev < ML_EVENT_COUNT; ++ev)
-        if ([spec[@"events"] containsObject:@(dtm::eventNames[ev])]) m.subscriber.events |= 1u << ev;
+        if ([spec[@"events"] containsObject:@(dtm::events::name(ev))]) m.subscriber.events |= 1u << ev;
     for (NSString* name in spec[@"order"]) {
         auto k = dtm::canonical(name.UTF8String);
         string help = [spec[@"help"][name] UTF8String] ?: "";
@@ -464,14 +459,14 @@ extern "C" int DTMReadStatsV1(DTMStatsV1* out) {
 }
 void DTMTick(uintptr_t site) {
     dtm::timing().tick(site,dtm::nowMs());
-    emit<ML_TICK>(site);
+    emit<dtm::events::Tick>(site);
 }
 void DTMFrame(uintptr_t site) {
     if (inFrame) return;
     inFrame = true;
     pollReload();
     dtm::timing().frame(dtm::nowMs());
-    emit<ML_FRAME>(site);
+    emit<dtm::events::Frame>(site);
     inFrame = false;
 }
 __attribute__((constructor)) static void start() {
@@ -508,6 +503,7 @@ __attribute__((constructor)) static void start() {
         if (!connectEngine(plan[@"adapter"])) return;
         logLine("loader", "MLApi %d; engine=%d tick=%d frame=%d fleet=%s", ML_API_VERSION,
                 s.api.engine, s.bridge.tick, s.bridge.frame, s.fleet ? "v1" : "unavailable");
+        dtm::events::initialize(s.api,s.bridge,s.extraEvents);
         configurePlugins(enabled("modder mode") && enabled("hot reload"));
         for (NSDictionary* spec in plan[@"mods"]) load(spec, root);
         // Refresh the capability log after all mods have had a chance to bind.

@@ -17,6 +17,8 @@ cd macos-dirt-town-loader
 
 If tools are missing, run `xcode-select --install` or select the current stable Xcode toolchain. Use a native shell, not Rosetta. If you already have this repo, skip the first clone. The build verifies the [host revision](https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-/tree/cef1545088307da676145b22593a00eaa743406b) and compiles tracked files from that commit, not local edits. No upstream installer or bundled gameplay examples run. Set `FYF_SOURCE=/absolute/path/to/checkout` on the `make` command if the host is elsewhere.
 
+The [veilednet source port](docs/SOURCE_PORT.md) is pinned inside this repository. A normal Mac build verifies those upstream files offline. You only need a separate Windows source checkout to independently compare the pin or build the original Windows DLL.
+
 ## 2. Build and test
 
 Close the game before rebuilding loaded libraries. From the loader repository:

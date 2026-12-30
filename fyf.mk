@@ -5,12 +5,12 @@ FYF_SOURCE ?= ../follow-your-feet-macloader
 package-rc:
 	bash tools/package-rc.sh "$(abspath $(FYF_SOURCE))"
 
-macloader-source: all macloader-bridge
+macloader-source: all macloader-bridge $(CATALOG_PORT)
 	bash tools/build-source-host.sh "$(FYF_SOURCE)"
 
 check-macloader-source:
 	./build/dtm-source --check --macloader "$(CURDIR)/build/source-host/libdtmodloader.dylib" --root "$(CURDIR)/build" --windows-manifest machine_info rak_modsettings
-FYF_HEADERS := include/adapter.h include/world.h $(HEADERS) src/fyf/services.hpp src/fyf/session.hpp src/fyf/draw.hpp
+FYF_HEADERS := include/adapter.h include/world.h $(HEADERS) src/fyf/services.hpp bindings/macos/session.hpp bindings/macos/draw.hpp
 FYF_FLAGS := $(FLAGS) -dynamiclib -fvisibility=hidden -undefined dynamic_lookup
 FYF_TEST := build/fyf-tests
 .PHONY: macloader-bridge fyf-tests machine-info verify-macloader
@@ -31,9 +31,9 @@ $(INFO)/mod.toml: examples/machine_info/mod.toml
 verify-macloader: build/$(FYF_BRIDGE)
 	sh tests/check-host.sh "$(HOST_DYLIB)" "$<"
 
-build/$(FYF_BRIDGE): src/fyf/bridge.cpp src/fyf/render.hpp include/dtm_render.h $(FYF_HEADERS)
+build/$(FYF_BRIDGE): src/fyf/bridge.cpp bindings/macos/render.hpp include/dtm_render.h $(FYF_HEADERS) $(RENDER_PORT)
 	mkdir -p $(@D)
-	$(CXX) $(FYF_FLAGS) -DDTM_RENDER_BINDINGS $< -o $@.tmp
+	$(CXX) $(FYF_FLAGS) -DDTM_RENDER_BINDINGS $< $(RENDER_PORT) -o $@.tmp
 	mv -f $@.tmp $@
 
 build/fyf-game: tests/fyf-game.cpp $(HEADERS)
@@ -56,20 +56,18 @@ $(FYF_TEST)/dtm: src/Launch.swift
 	mkdir -p $(@D)
 	$(SWIFTC) -D DTM_TEST_HOST $< -o $@
 
-build/render-bindings: tests/render-bindings.cpp src/fyf/render.hpp include/dtm_render.h $(FYF_HEADERS)
+build/render-bindings: tests/render-bindings.cpp bindings/macos/render.hpp include/dtm_render.h $(FYF_HEADERS) $(RENDER_PORT)
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) $< -o $@
+	$(CXX) $(FLAGS) $< $(RENDER_PORT) -o $@
 
-build/placement-check: tests/placement.cpp src/fyf/placement.hpp src/fyf/placement-search.hpp src/fyf/station.hpp src/fyf/gameplay.hpp $(FYF_HEADERS)
+build/placement-check: tests/placement.cpp src/fyf/placement.hpp src/fyf/placement-search.hpp src/fyf/station.hpp src/fyf/gameplay.hpp $(FYF_HEADERS) $(CATALOG_PORT)
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) -Werror -Wl,-export_dynamic $< -o $@
+	$(CXX) $(FLAGS) -Werror -Wl,-export_dynamic $< $(CATALOG_PORT) -o $@
 
 .PHONY: placement-test station-orders
 placement-test station-orders: macloader-source build/placement-check
 	./build/placement-check
 	FYF_REPO="$(FYF_SOURCE)" bash tools/placement-test.sh $(if $(filter station-orders,$@),orders,preview)
 
-fyf-tests: macloader-bridge build/placement-check build/render-bindings build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
-	./build/render-bindings
-	./build/placement-check
+fyf-tests: macloader-bridge test-veilednet build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
 	cp build/libdtm.dylib $(FYF_TEST)/

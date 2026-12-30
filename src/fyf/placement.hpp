@@ -4,7 +4,7 @@
 #include "gameplay.hpp"
 #include "placement-search.hpp"
 #include "services.hpp"
-#include "session.hpp"
+#include "../../bindings/macos/session.hpp"
 #include "world.h"
 #include "station.hpp"
 #include <cmath>

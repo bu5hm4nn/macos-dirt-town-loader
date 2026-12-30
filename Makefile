@@ -5,13 +5,15 @@ SWIFTC := xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 -O
 .PHONY: all test test-hud route-preview
 all: build/dtm build/libdtm.dylib machine-info
 
+include veilednet.mk
+
 build/dtm: src/Launch.swift
 	mkdir -p $(@D)
 	$(SWIFTC) $< -o $@
 
-build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/reload.hpp src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(HEADERS)
+build/libdtm.dylib: VERSION src/stats.hpp src/water.hpp src/loader.mm src/reload.hpp src/settings.hpp src/world.mm src/hud.mm src/paper.mm src/hud.hpp src/events.hpp src/input.mm src/input.hpp include/adapter.h include/world.h src/build_id.hpp src/key_name.hpp $(KEY_PORT) $(EVENT_PORT) $(HEADERS)
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) -DDTM_LOADER_VERSION='"$(shell head -n 1 VERSION)"' -dynamiclib -fobjc-arc -framework AppKit src/loader.mm src/world.mm src/input.mm src/hud.mm src/paper.mm -o $@.tmp
+	$(CXX) $(FLAGS) -DDTM_LOADER_VERSION='"$(shell head -n 1 VERSION)"' -dynamiclib -fobjc-arc -framework AppKit src/loader.mm src/world.mm src/input.mm src/hud.mm src/paper.mm $(KEY_PORT) $(EVENT_PORT) -o $@.tmp
 	mv -f $@.tmp $@
 
 build/hud-test: tests/hud.mm src/hud.mm src/paper.mm src/hud.hpp $(HEADERS)
@@ -61,9 +63,9 @@ build/events/hello.dylib: tests/events.cpp $(HEADERS)
 	mkdir -p $(@D)
 	$(CXX) $(FLAGS) -dynamiclib $< -o $@
 
-build/adapter-host: tests/adapter-host.cpp src/hud.hpp src/events.hpp include/adapter.h src/input.hpp src/key_name.hpp $(HEADERS)
+build/adapter-host: tests/adapter-host.cpp src/hud.hpp src/events.hpp include/adapter.h src/input.hpp src/key_name.hpp $(KEY_PORT) $(EVENT_PORT) $(HEADERS)
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) $< -o $@
+	$(CXX) $(FLAGS) $< $(KEY_PORT) $(EVENT_PORT) -o $@
 
 build/test-adapter.dylib: tests/adapter.cpp include/adapter.h include/world.h build/adapter-host $(HEADERS)
 	$(CXX) $(FLAGS) -dynamiclib -DTEST_UUID=\"$$(xcrun dwarfdump --uuid build/adapter-host | awk '{print $$2}')\" $< -o $@

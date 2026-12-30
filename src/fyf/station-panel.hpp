@@ -65,7 +65,7 @@ struct StationPage {
             const auto* id=src.rowOf(current.site,i);
             if (!id || id->empty() || id->size()>128) continue;
             auto item=std::find_if(all.begin(),all.end(),[&](const auto& r){return r.id==*id;});
-            if (item==all.end() || station::groupFor(*item,all,true)!=group) continue;
+            if (item==all.end() || item->returnTab!=group) continue;
             auto name=returnName(int(i),item->id);
             if (name.empty()) continue;
             double q[3]{}; ml_pose(m,q);
@@ -90,7 +90,7 @@ struct StationPage {
             if (first) ml_log("DTM station: send back group=%d owned instances=%zu",group,rows.size());
             return;
         }
-        for (auto& row:all) if (station::groupFor(row,all,false)==group) rows.emplace_back(row);
+        for (auto& row:all) if (row.orderTab==group) rows.emplace_back(row);
         modded=std::count_if(rows.begin(),rows.end(),[](auto& r){return r.mod;});
         stock=rows.size()-modded;
         if (modded && !stockOpen[group]) rows.erase(rows.begin()+modded,rows.end());

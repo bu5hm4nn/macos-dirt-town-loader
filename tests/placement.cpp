@@ -193,13 +193,14 @@ static void stationTest() {
     auto s=stationFixture();
     assert(station::catalog(s).size()==4);
     s.stockCount=1;
-    auto sorted=station::catalog(s);
     station::configureTrailers("jk_k8:box,other:tipper");
-    assert(station::groupFor(sorted[0],sorted,false)==2);
-    assert(station::groupFor(sorted[1],sorted,false)==-1 && station::groupFor(sorted[1],sorted,true)==1);
-    assert(station::groupFor(sorted[2],sorted,false)==2);
+    auto sorted=station::catalog(s);
+    assert(sorted[0].orderTab==2 && sorted[0].kind==0x100);
+    assert(sorted[1].orderTab==-1 && sorted[1].returnTab==1);
+    assert(sorted[2].orderTab==2);
     station::configureTrailers("");
     assert(sorted.front().id=="jk_k8" && sorted.front().mod && sorted.back().id=="dozer" && !sorted.back().mod);
+    assert(station::catalog(s).front().orderTab==0 && sorted.front().orderTab==2);
     assert(!station::quote(s,1,"hidden").reason.empty());
     auto q=station::quote(s,1,"dozer");
     assert(q.price==1234 && q.vehicles==9 && q.reason.empty() && !orders);

@@ -1,0 +1,9 @@
+--- tests/catalog.cpp
++++ tests/catalog.cpp
+@@ -23,5 +23,5 @@
+     kit::spawner::StationCatalog catalog;
+     const auto& items = catalog.items;
+-    auto log = [](const char*, ...) {};
++    auto log = &dtm_test_log;
+     catalog.Refresh(1, log);
+     assert(items.size() == 2 && items[1].cls == "truck" && items[0].mod.empty());

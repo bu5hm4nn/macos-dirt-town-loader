@@ -2,7 +2,7 @@
 // translation unit speaks its ABI. Plugins still bind the standard MLApi v5.
 #include "adapter.h"
 #include "services.hpp"
-#include "session.hpp"
+#include "../../bindings/macos/session.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,11 +15,11 @@
 #include <string>
 #include <vector>
 #ifdef DTM_RENDER_BINDINGS
-#include "render.hpp"
+#include "../../bindings/macos/render.hpp"
 #endif
 #ifdef DTM_PLACEMENT_TEST
 #include "placement-menu.hpp"
-#include "station-native.hpp"
+#include "../../bindings/macos/station-native.hpp"
 #endif
 #ifdef DTM_LUAU_PROBE
 #include "luau-probe.hpp"
@@ -257,7 +257,7 @@ void attach(const DTMEngineSink* services) {
     sink = services;
     enabled = true;
 #ifdef DTM_RENDER_BINDINGS
-    render::events = services;
+    render::attach(services);
     render::active = services->size >= sizeof *services && services->sharedHead;
 #endif
     ml_on_site_step(step);

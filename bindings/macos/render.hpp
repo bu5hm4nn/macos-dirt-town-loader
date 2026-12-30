@@ -1,5 +1,6 @@
 #pragma once
 #include "dtm_render.h"
+#include "../../upstream/DirtTownModLoader/src/kit_light.h"
 #include <atomic>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -13,15 +14,9 @@ inline void* cabOriginal;
 inline uintptr_t image;
 inline std::atomic<bool> active{false};
 inline const DTMEngineSink* events;
-inline uintptr_t update(uintptr_t site,uintptr_t input,uintptr_t view,uintptr_t camera,uintptr_t mode,uint32_t flags,float dt) {
-    events->camera(camera);
-    return reinterpret_cast<DTMCameraUpdate>(cameraOriginal)(site,input,view,camera,mode,flags,dt);
-}
-inline void draw(uint8_t* screen,void* renderer,void* site) {
-    events->cabScreen(screen,renderer,site,0);
-    reinterpret_cast<DTMCabDraw>(cabOriginal)(screen,renderer,site);
-    events->cabScreen(screen,renderer,site,1);
-}
+void attach(const DTMEngineSink* sink);
+uintptr_t update(uintptr_t site,uintptr_t input,uintptr_t view,uintptr_t camera,uintptr_t mode,uint32_t flags,float dt);
+void draw(uint8_t* screen,void* renderer,void* site);
 __attribute__((noinline)) inline uintptr_t gameCamera(uintptr_t site,uintptr_t input,uintptr_t view,uintptr_t camera,uintptr_t mode,uint32_t flags,float dt) {
     auto fn = reinterpret_cast<DTMCameraUpdate>(cameraOriginal);
     if (active.load() && uintptr_t(__builtin_return_address(0)) == image+DTM_MAC_CAMERA_SITE+4)

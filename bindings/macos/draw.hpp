@@ -12,8 +12,8 @@ inline std::array<void*,3> original{};
 inline std::atomic<bool> ready{false};
 
 template<size_t Path> void visit(uintptr_t object,uint8_t* item) {
-    if (ready.load(std::memory_order_acquire) && active.load(std::memory_order_acquire) && object && item)
-        events->drawItem(object,item);
+    if (ready.load(std::memory_order_acquire) && active.load(std::memory_order_acquire))
+        KitItemSpy(object,item);
     reinterpret_cast<Leaf>(original[Path])(object,item);
 }
 inline bool matches(const uint8_t* code,size_t length) {

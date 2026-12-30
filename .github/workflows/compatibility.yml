@@ -10,8 +10,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Native loader and both Windows SDK fixtures
-        run: make test
+      - name: Check out the pinned Windows reference for source comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: veilednet/DirtTownModLoader
+          ref: 74168ad315377d7d550027cfbc04e2166ef5eed4
+          path: build/windows-reference
+          persist-credentials: false
+      - name: Native loader, pinned upstream port and both Windows SDK fixtures
+        run: make test VEILEDNET_SOURCE=build/windows-reference
       - name: Fetch pinned source host, not release binaries
         run: |
           git clone --depth 1 --branch v0.13.0 https://github.com/follow-your-feet/Dirt-Town-Mod-Loader-macOS-.git ../follow-your-feet-macloader
@@ -29,6 +36,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check out the same Windows source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: veilednet/DirtTownModLoader
+          ref: 74168ad315377d7d550027cfbc04e2166ef5eed4
+          path: build/windows-reference
+          persist-credentials: false
+      - name: Build original Windows loader and run upstream catalog test
+        shell: cmd
+        run: call platform\windows\build-reference.cmd "%CD%\build\windows-reference"
       - name: Compile shared sources for both reference loaders
         shell: cmd
         run: |

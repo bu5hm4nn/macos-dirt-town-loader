@@ -1,6 +1,7 @@
 #pragma once
 #include "modloader.h"
 #include "key_name.hpp"
+#include <map>
 #include <set>
 
 namespace dtm {
@@ -23,8 +24,10 @@ struct Input {
         return wanted == modifiers && held.count(key);
     }
     bool query(const char* mod, const char* name, const std::string& value, bool edge) {
-        auto keys = bindings(value);
-        bool down = matches(keys.first) || matches(keys.second);
+        bool down = false;
+        for (const auto& key : bindings(value)) {
+            if (matches(key)) { down=true; break; }
+        }
         if (!edge) return down;
         auto& last = previous[{mod,name}];
         bool result = down && !last;

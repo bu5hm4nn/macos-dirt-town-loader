@@ -1,46 +1,26 @@
 #pragma once
 #include "adapter.h"
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <vector>
+#include <string>
 
 namespace dtm {
-inline constexpr const char* eventNames[] = {"", "tick", "frame", "draw_item", "trailer_item",
-    "trailer_mask", "physics_step", "machine_panel", "cab_screen", "camera"};
-static_assert(std::size(eventNames) == ML_EVENT_COUNT);
-struct Subscriber {
-    uint32_t events = 0;
-    std::atomic<unsigned> failures{0};
-    const char* name = nullptr;
-};
-// The loader serializes registration/removal against event delivery in hot mode.
-struct Events {
-    struct Entry { Subscriber* owner; void* fn; };
-    std::array<std::vector<Entry>, ML_EVENT_COUNT> lists;
-    uint32_t extra = 0;
-    int add(Subscriber& owner, const DTMBridge& bridge, int ev, void* fn) {
-        if (!fn || ev <= 0 || ev >= ML_EVENT_COUNT) return 0;
-        auto bit = 1u << ev;
-        if (!(owner.events & bit) || lists[ev].size() >= 32) return 0;
-        if (!(ev == ML_TICK ? bridge.tick : ev == ML_FRAME ? bridge.frame : (extra & bit))) return 0;
-        lists[ev].push_back({&owner,fn});
-        return 1;
-    }
-    void rollback(Subscriber& owner) {
-        for (auto& list : lists)
-            list.erase(std::remove_if(list.begin(),list.end(),[&](const Entry& e){ return e.owner==&owner; }),list.end());
-    }
-    template<class Invoke> void each(int ev, const MLApi& api, Invoke invoke) const {
-        for (const auto& entry : lists[ev]) {
-            auto& owner = *entry.owner;
-            if (owner.failures.load() >= 3) continue;
-            try { invoke(entry.fn); }
-            catch (...) {
-                auto count = ++owner.failures;
-                api.Log(owner.name, "exception in %s%s", eventNames[ev], count == 3 ? "; disabling callbacks" : "");
-            }
-        }
-    }
-};
+// This object is the stable callback owner across the lifetime of a selected
+// manifest. Registration and replacement happen under the loader's reload gate.
+struct Subscriber { uint32_t events=0; const char* name=nullptr; unsigned serial=0; };
+namespace events {
+void initialize(const MLApi& api,const DTMBridge& bridge,uint32_t extra);
+const char* name(int event);
+int add(Subscriber& owner,int event,void* fn);
+void pin(Subscriber& owner);
+bool rollback(Subscriber& owner);
+int Copy(const std::string& value,char* out,int n);
+void Tick(uintptr_t site);
+void Frame(uintptr_t site);
+void DrawItem(uintptr_t object,uint8_t* item);
+void TrailerItem(uintptr_t trailer,uint8_t* item);
+uint64_t TrailerMask(uintptr_t trailer,uint32_t body,uint64_t mask);
+void PhysicsStep(uintptr_t physics);
+void MachinePanel(uintptr_t captures);
+void CabScreen(uint8_t* screen,void* a,void* b,int after);
+void Camera(uintptr_t camera);
+}
 }

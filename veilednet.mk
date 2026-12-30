@@ -1,0 +1,37 @@
+# Build the same pinned upstream source in normal checkouts and git archives.
+VEIL := upstream/DirtTownModLoader
+PORT := build/veilednet
+VEIL_INPUTS := upstream/veilednet.rev upstream/veilednet.blobs tools/prepare-veilednet.sh
+VEIL_FLAGS := $(FLAGS) -I$(PORT) -fvisibility=hidden -Werror
+KEY_PORT := $(PORT)/keys.o
+EVENT_PORT := $(PORT)/events.o
+CATALOG_PORT := $(PORT)/catalog.o
+RENDER_PORT := $(PORT)/kit_light.o $(PORT)/render.o
+
+.PHONY: verify-veilednet test-veilednet
+verify-veilednet:
+	bash tools/prepare-veilednet.sh $(if $(VEILEDNET_SOURCE),"$(VEILEDNET_SOURCE)")
+
+$(EVENT_PORT): platform/macos/events.cpp src/events.hpp $(VEIL)/src/ml_api.cpp include/adapter.h $(HEADERS) $(VEIL_INPUTS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -c $< -o $@
+
+$(KEY_PORT): platform/macos/keys.cpp src/key_name.hpp compat/win32/virtual-keys.hpp $(VEIL)/src/mod_config.cpp $(VEIL)/src/mod_config.h $(VEIL_INPUTS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -c $< -o $@
+
+$(CATALOG_PORT): platform/macos/catalog.cpp src/fyf/station.hpp src/fyf/services.hpp $(VEIL)/src/kit_catalog.h $(VEIL)/src/kit.h $(VEIL)/src/kit_bring.h $(VEIL)/src/kit_spawner.cpp $(VEIL_INPUTS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -c $< -o $@
+
+$(PORT)/kit_light.o: $(VEIL)/src/kit_light.cpp $(VEIL)/src/kit_light.h $(VEIL)/src/ml_api.h $(VEIL)/sdk/modloader.h $(VEIL_INPUTS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -include stddef.h -c $< -o $@
+
+$(PORT)/render.o: platform/macos/render.cpp bindings/macos/render.hpp bindings/macos/draw.hpp src/fyf/services.hpp $(VEIL)/src/kit_light.h include/dtm_render.h include/adapter.h $(HEADERS) | verify-veilednet
+	$(CXX) $(VEIL_FLAGS) -c $< -o $@
+
+$(PORT)/test-catalog: $(VEIL)/tests/catalog.cpp $(VEIL)/src/kit_catalog.h $(VEIL)/src/kit.h $(VEIL)/src/kit_bring.h platform/macos/patches/catalog-test.patch compat/win32/catalog-test.hpp | verify-veilednet
+	patch -s -F 0 -o $(PORT)/catalog-test.cpp $< < platform/macos/patches/catalog-test.patch
+	$(CXX) $(VEIL_FLAGS) -I$(VEIL)/tests -include compat/win32/catalog-test.hpp $(PORT)/catalog-test.cpp -o $@
+
+test-veilednet: $(PORT)/test-catalog build/render-bindings build/placement-check
+	./$(PORT)/test-catalog
+	./build/render-bindings
+	./build/placement-check
