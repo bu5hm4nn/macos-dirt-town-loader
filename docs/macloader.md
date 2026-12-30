@@ -74,6 +74,10 @@ The same diagnostic offers **Bring to me** and **Station** tabs. Use Left/Right 
 
 The preview requires the pinned executable and matching catalog and query signatures. The menu simulation and Flower Hill returned 44 eligible rows in the test installation; installed mods affect that count. At 4 of 20 vehicles, both JK Equipment K8 (`jk_k8`) and the single drum roller (`compactor`) returned a $200 delivery quote without a refusal. This verifies preview data, not a charge or delivery. Native purchases are compiled out of this build. A mock station tests explicit confirmation, stale entries, price changes, rejected orders and one-use authorization. The optional `DTMWorldV1` removal callback is fixture-only. No native ownership edits, send-back or removal service are enabled.
 
+### Paid-order diagnostic (not packaged)
+
+`make station-orders` builds a separate `build/station-orders/` runtime. Use the same launch command with that base path. **Back up the save first.** A row click or Enter only requests a quote. To order one additional machine, explicitly click **Confirm order** or press **Y** after reviewing the fee. The quote expires after 15 seconds. The game controls delivery and accounting; orders can spend in-game funds and autosave. The diagnostic logs the returned slot, machine name and next-step vehicle count. The quote is not proof of a debit or ownership: check the game balance and station board. Do not retry an uncertain order before checking.
+
 ## Test evidence
 
 On native game `8bc760ee0dcf`, live tests confirmed machine and walker transitions, the position HUD, vehicle telemetry, projected marker tracking, and applying a Machine Info shortcut from Mod Settings. The distance-based speed estimate uses elapsed wall time, not simulation velocity. Separate fixtures exercise the upstream Windows examples and the two SDK header sets. Neither those fixtures nor the Windows build job prove multiplayer or other game-build compatibility.

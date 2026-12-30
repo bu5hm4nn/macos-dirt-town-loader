@@ -1,6 +1,6 @@
 #pragma once
-// Opt-in experiment for existing stock machines. No orders, removals, station
-// transactions or multiplayer. Never call the host with plugin-supplied pointers.
+// Opt-in experiment. Station orders require a separate build and confirmation.
+// No removals or multiplayer. Never call the host with plugin-supplied pointers.
 #include "gameplay.hpp"
 #include "placement-search.hpp"
 #include "services.hpp"
@@ -134,6 +134,21 @@ inline thread_local station::Permit permit;
 inline thread_local std::vector<station::Quote> offerings;
 inline thread_local std::string orderStatus;
 inline thread_local int delivered=-1;
+struct OrderReadback { int slot=-1, before=0; double fee=0; std::string id; };
+inline thread_local OrderReadback receipt;
+inline void observeOrder() {
+    if (receipt.slot == -1) return;
+    auto sample=receipt; receipt={};
+    if (!current.local() || !station::source.count || !playing()) {
+        ml_log("DTM station: delivery readback unavailable"); return;
+    }
+    auto m=current.at(uint64_t(sample.slot)+1);
+    auto api=MLBind();
+    char name[201]{};
+    bool found=m && api && api->MachineName && api->MachineName(m,name,sizeof name)>0;
+    ml_log("DTM station: next step order=%s quoted=%.2f slot=%d machine=%s vehicles=%d->%d",
+           sample.id.c_str(),sample.fee,sample.slot,found?name:"unknown",sample.before,station::source.count(current.site));
+}
 inline bool canOrder() {
     return station::source.order && current.walker() && current.opened &&
         permit.generation==current.generation && permit.generation && playing();
@@ -143,6 +158,7 @@ inline int deliver(const char* model) {
     current.closed=false;
     orderStatus.clear();
     delivered=permit.deliver(station::source,current.site,current.generation,model,orderStatus);
+    if (delivered>=0) receipt={delivered,permit.expected.vehicles,permit.expected.price,permit.expected.id};
     ml_log("DTM station: order %s result=%d",model,delivered);
     return delivered>=0;
 }
@@ -175,6 +191,7 @@ inline void flush(uintptr_t site,void(*fn)()) {
     if (!fn || !site || current.site) return;
     current={site,++serial,false,false};
     observe();
+    observeOrder();
     fn();
     permit={}; offerings.clear();
     current={};
