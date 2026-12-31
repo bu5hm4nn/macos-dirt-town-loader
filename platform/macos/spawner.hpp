@@ -59,7 +59,8 @@ struct SheetView {
         if (!panel.shopping) {
             if (p.group!=0) { note="Only machines support relocation."; g_note=note.c_str(); return; }
             labels.reserve(panel.rows.size());
-            for (auto& item:panel.rows) instance(&item,unsigned(item.slot),placement::sheet::title(item.model),item.distance);
+            for (auto& item:panel.rows) instance(&item,unsigned(item.slot),
+                item.title.empty()?placement::sheet::title(item.model):item.title.c_str(),item.distance);
         } else if (p.returning()) {
             labels.reserve(p.rows.size());
             for (auto& item:p.rows) instance(&item,unsigned(item.slot+1),item.title.c_str(),item.distance);

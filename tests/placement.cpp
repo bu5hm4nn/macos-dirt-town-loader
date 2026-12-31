@@ -127,8 +127,36 @@ static void panelTest() {
     assert(!strcmp(sheet::title(panel.rows[0].model),"JK Equipment K8"));
     frame(36); vehicle.name="delivered_jk_k8_2"; step();
     assert(panel.status.find("expired")!=std::string::npos && submissions==3);
+    frame(53); vehicle.name="excavator_2";
+    auto saved=station::source;
+    station::source.catalog=[] {
+        static const station::Entry site[]={{"excavator","Excavator",0,0x100},{"excavator_bucket","Bucket",0,0x101},{"demo","Workshop machine",0,0x100}};
+        return station::List{site,3};
+    };
+    station::source.rowOf=[](uintptr_t,size_t i)->const std::string* {
+        static const std::string excavator="excavator",bucket="excavator_bucket";
+        return i==1 ? &bucket : &excavator;
+    };
+    Machine bucket{0,"delivered_excavator_bucket"}; machines[1]=uintptr_t(&bucket);
+    relocate(); frame(0);
+    assert(panel.rows.size()==1 && panel.rows[0].model=="excavator_2" && panel.rows[0].slot==3);
+    assert(panel.rows[0].title=="Excavator" && panel.rows[0].catalogID=="excavator");
+    station::source.nearby=[](uintptr_t,size_t slot,size_t ref,float* x,float* z,float* yaw)->const char* {
+        assert(slot==2 && ref==0); *x=50; *z=57; *yaw=0; return clear?nullptr:"blocked";
+    };
+    flush(ml_site_now,[]{
+        Target result{};
+        assert(destination(current,3,result) && result.z==57);
+        clear=false; assert(!destination(current,3,result)); clear=true;
+    });
+    station::source.rowOf=nullptr; bucket.name="delivered_demo_2";
+    panel.nextDistance=0; step();
+    assert(panel.rows.size()==2 && panel.rows[0].title=="Workshop machine" && panel.selected==1);
+    machines[1]=0; panel.nextDistance=0; step();
+    assert(panel.rows.size()==1 && panel.rows[0].slot==3 && !panel.selected);
     frame(53); vehicle.name="dozer";
-    station::source=stationFixture(); station::source.order=nullptr;
+    puts("PASS: dynamic excavator and Workshop relocation rows, bucket exclusion, refresh and clearance refusal");
+    station::source=saved; station::source.order=nullptr;
     station::source.stockCount=1;
     frame(109); step(); frame(0);
     assert(panel.shopping && panel.shop.action==station::Action::bring && panel.shop.rows.size()==1);
@@ -213,7 +241,10 @@ static station::Source stationFixture() {
         [](uintptr_t site,const std::string& name,std::string*,bool flag){
             assert((site==1 || site==ml_site_now) && name=="dozer" && !flag); ++orders; return 0;
         }};
-    src.rowOf=[](uintptr_t,size_t)->const std::string* {return &ownedName;};
+    src.rowOf=[](uintptr_t,size_t i)->const std::string* {
+        if (ownedName=="demo" || (machines[i] && reinterpret_cast<Machine*>(machines[i])->name.find("dozer")!=std::string::npos)) return &ownedName;
+        return nullptr;
+    };
     src.owned=[](uintptr_t,size_t){return owner;};
     src.station=[](uintptr_t,const double*,uintptr_t){return uintptr_t(1);};
     src.sendCheck=[](uintptr_t,int,int)->const char* {return refused ? "in use" : nullptr;};
@@ -256,6 +287,7 @@ int main() {
     stationTest();
 #ifdef DTM_TEST_PANEL
     station::source=stationFixture();
+    station::source.rowOf=nullptr; // also exercise the no-provider profile fallback
 #endif
     uint32_t size=512; float cell=.25;
     std::memcpy(storage+0x3708+0x8c,&size,4); std::memcpy(storage+0x3708+0x90,&size,4);
@@ -316,6 +348,7 @@ int main() {
     assert(strstr(search.find(target,level),"edge"));
     puts("PASS: close placement, three stock footprints, rotated terrain, offset fallback, obstruction, slope and authority");
 #ifdef DTM_TEST_PANEL
+    station::source=stationFixture();
     machines[1]=uintptr_t(&newMachine); ownedName="demo";
     placement::flush(ml_site_now,[]{
         using namespace placement;

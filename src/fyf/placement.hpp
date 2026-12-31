@@ -21,6 +21,8 @@ struct Scope {
     uintptr_t site=0;
     uint64_t generation=0;
     bool opened=false,closed=false;
+    mutable std::vector<station::Quote> catalog{};
+    mutable bool scanned=false;
     bool local() const {
         return site && pthread_main_np() && ml_site_now==site && ml_game_build()==0xCF5E3BC2u && dtm::localSession(site);
     }
@@ -30,13 +32,40 @@ struct Scope {
         auto list=ml_machines(site,&count);
         return list && count<=4096 && id<=count ? list[id-1] : 0;
     }
+    const station::Quote* vehicle(uint64_t id) const {
+        auto m=at(id);
+        if (!m || ml_is_walker(m) || !station::source.catalog) return nullptr;
+        if (!scanned) {catalog=station::catalog(station::source); scanned=true;}
+        auto find=[&](std::string_view key)->const station::Quote* {
+            for (const auto& row:catalog) if (row.id==key) return &row;
+            return nullptr;
+        };
+        // A live instance can have a different name from its station row.
+        // Prefer the game identity; never classify a bucket by a name prefix.
+        const station::Quote* row=nullptr;
+        if (station::source.rowOf) {
+            auto key=station::source.rowOf(site,id-1);
+            if (key && key->size()<=128) row=find(*key);
+        }
+        if (!row) {
+            const auto& model=*reinterpret_cast<const std::string*>(m+sizeof(uintptr_t));
+            std::string_view key=model;
+            if (key.substr(0,10)=="delivered_") key.remove_prefix(10);
+            row=find(key);
+            auto sep=key.rfind('_');
+            if (!row && sep!=key.npos && sep+1<key.size() && key.find_first_not_of("0123456789",sep+1)==key.npos)
+                row=find(key.substr(0,sep));
+        }
+        return row && row->kind==0x100 && row->returnTab==0 ? row : nullptr;
+    }
     const char* name(uint64_t id) const {
         auto m=at(id);
         if (!m || ml_is_walker(m)) return nullptr;
         const auto& model=*reinterpret_cast<const std::string*>(m+sizeof(uintptr_t));
-        // Match the footprint by model, but keep the exact live name for
-        // slot validation and delivery readback, including numbered copies.
-        return profile(model) ? model.c_str() : nullptr;
+        if (model.empty() || model.size()>200 || model.find('\0')!=model.npos) return nullptr;
+        // The size table is a placement optimization, not the vehicle list.
+        if (station::source.catalog && station::source.rowOf) return vehicle(id) ? model.c_str() : nullptr;
+        return profile(model) || vehicle(id) ? model.c_str() : nullptr;
     }
     uintptr_t walker() const {
         if (!local()) return 0;
@@ -60,7 +89,7 @@ inline bool playing(unsigned* epoch=nullptr) {
 }
 // Copy only scalar observations. Re-resolve the model and slot at the next
 // step; never reuse an old site or machine pointer, even for diagnostics.
-struct Observation { uint64_t slot=0; Target target{}; double before=0; char model[32]{}; };
+struct Observation { uint64_t slot=0; Target target{}; double before=0; char model[201]{}; };
 inline thread_local Observation pending;
 inline void observe() {
     if (!pending.slot) return;
@@ -85,6 +114,20 @@ inline bool destination(const Scope& s,uint64_t id,Target& target) {
     double length=std::hypot(f[0],f[2]);
     if (!(length>.1 && length<1.1) || !std::isfinite(p[1])) return refuse("Walker direction unavailable. Walk forward and retry.");
     if (!(std::abs(p[0])<100000 && std::abs(p[2])<100000)) return refuse("Invalid walker coordinates.");
+    // For machines without a verified close-placement profile use the same
+    // game-owned geometry search as nearby delivery. Never guess dimensions.
+    if (!profile(s.name(id))) {
+        auto nearby=station::source.nearby;
+        size_t count=0; auto list=ml_machines(s.site,&count);
+        if (!nearby || !list || count>4096) return refuse("Game placement search unavailable for this machine.");
+        auto ref=std::find(list,list+count,player);
+        if (ref==list+count) return refuse("Walker no longer on site.");
+        float x=NAN,z=NAN,yaw=NAN;
+        if (nearby(s.site,id-1,size_t(ref-list),&x,&z,&yaw) || !std::isfinite(x) || !std::isfinite(z) ||
+            !std::isfinite(yaw) || std::hypot(x-p[0],z-p[2])>500) return refuse("No clear spot nearby. Try more open ground.");
+        target={x,z,yaw,((x-p[0])*f[0]+(z-p[2])*f[2])/length,((x-p[0])*f[2]-(z-p[2])*f[0])/length};
+        return true;
+    }
     // Reject the map edge and steep changes. This is not a collision test for
     // scenery: the operator must choose a clear area and an unattached vehicle.
     auto bytes=reinterpret_cast<const unsigned char*>(s.site+0x3708);

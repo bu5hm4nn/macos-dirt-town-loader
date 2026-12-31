@@ -37,10 +37,13 @@ inline Source resolve() {
         s.count=reinterpret_cast<decltype(s.count)>(base+0x902ed8);
         s.fee=reinterpret_cast<decltype(s.fee)>(base+0x90ea40);
         s.refusal=reinterpret_cast<decltype(s.refusal)>(base+0x902470);
-#ifdef DTM_STATION_ORDERS
-        if (match(0x903354,276,"ae1a6af6c9e40f398dcd380939cfb93fb2b9751c0f958fe3048f33400acbab2e") &&
-            match(0xb20274,64,"a4d15b316a9c692ccae8123176b8b570215de43eaec9d7ac471688f565b94dbe")) {
+        // Catalog identity and clearance queries are independent of purchases.
+        if (match(0x903354,276,"ae1a6af6c9e40f398dcd380939cfb93fb2b9751c0f958fe3048f33400acbab2e"))
             s.rowOf=reinterpret_cast<decltype(s.rowOf)>(base+0x903354);
+        if (match(0x90933c,784,"aa0893f3bae7db0d503237e9cf23659e90806dbf973d96b8a04a411fad902d97"))
+            s.nearby=reinterpret_cast<decltype(s.nearby)>(base+0x90933c);
+#ifdef DTM_STATION_ORDERS
+        if (s.rowOf && match(0xb20274,64,"a4d15b316a9c692ccae8123176b8b570215de43eaec9d7ac471688f565b94dbe")) {
             s.owned=[](uintptr_t site,size_t slot) {
                 // Offline only. The station records player+1; zero belongs
                 // to the site. Never infer ownership from a display name.
@@ -49,8 +52,6 @@ inline Source resolve() {
                 return owners.bytes && slot<owners.count && owners.count<=4096 &&
                        owners.count<=owners.capacity && owners.bytes[slot]==1;
             };
-            if (match(0x90933c,784,"aa0893f3bae7db0d503237e9cf23659e90806dbf973d96b8a04a411fad902d97"))
-                s.nearby=reinterpret_cast<decltype(s.nearby)>(base+0x90933c);
             if (match(0xb0eee8,64,"e41f6ae5bdc9242b381c69d985c0cb11dd18869e1b6e92d590e1ce33b20e884f") &&
                 match(0xb0f7f8,100,"238aa460c304f3f9ba41d8257f6890bde971c150993e7ff6ff065b318f6c9d6d")) {
                 s.sendCheck=reinterpret_cast<decltype(s.sendCheck)>(base+0xb0eee8);

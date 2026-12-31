@@ -9,7 +9,7 @@
 namespace placement {
 // No game handles survive a post-step callback. The UI holds copied labels,
 // slot numbers and a short-lived request for the very next simulation step.
-struct Row { uint64_t slot; std::string model; double distance=NAN; };
+struct Row { uint64_t slot; std::string model; double distance=NAN; std::string title{},catalogID{}; };
 struct Panel {
     bool open=false, refresh=false, requested=false, scroll=false;
     unsigned selected=0;
@@ -77,30 +77,43 @@ inline void menuStep(void (*flushWorld)()) {
         return;
     }
     panel.shop.sampleLimit(time);
-    if (panel.refresh) {
-        panel.refresh=false;
+    if (!submit && (panel.refresh || time>=panel.nextDistance)) {
+        panel.nextDistance=time+.5;
+        double origin[3]{}; ml_pose(current.walker(),origin);
+        std::vector<Row> fresh;
+        unsigned selected=0;
         auto count=w->slots();
         for (uint32_t slot=0;slot<count;++slot) {
             auto id=w->machine(slot);
-            if (id && w->canChange(id)) panel.rows.push_back({id,w->name(id)});
+            if (!id || !w->canChange(id)) continue;
+            const auto* entry=current.vehicle(id);
+            const char* name=w->name(id);
+            if (!name) continue;
+            double p[3]{}; ml_pose(current.at(id),p);
+            Row row{id,name,std::hypot(p[0]-origin[0],p[2]-origin[2])};
+            if (entry) {row.title=entry->title; row.catalogID=entry->id;}
+            if (panel.rows.size()>panel.selected && panel.rows[panel.selected].slot==id &&
+                panel.rows[panel.selected].model==row.model) selected=unsigned(fresh.size());
+            if (panel.refresh) ml_log("DTM: relocate #%u %s station=%s",slot+1,name,entry?entry->id.c_str():"profile");
+            fresh.push_back(std::move(row));
         }
-        if (panel.rows.empty()) panel.report("No eligible machines on this site.");
-    }
-    if (!panel.rows.empty() && time>=panel.nextDistance) {
-        panel.nextDistance=time+.25;
-        double origin[3]{}; ml_pose(current.walker(),origin);
-        for (auto& row:panel.rows) {
-            auto name=w->name(row.slot);
-            if (!name || row.model!=name) { row.distance=NAN; continue; }
-            double p[3]{}; ml_pose(current.at(row.slot),p);
-            row.distance=std::hypot(p[0]-origin[0],p[2]-origin[2]);
-        }
+        // A replaced row must not inherit a pending mouse press from the
+        // previous machine, even if the roster still has the same length.
+        bool same=std::equal(fresh.begin(),fresh.end(),panel.rows.begin(),panel.rows.end(),
+            [](const Row& a,const Row& b){return a.slot==b.slot && a.model==b.model && a.catalogID==b.catalogID;});
+        if (same) std::move(fresh.begin(),fresh.end(),panel.rows.begin());
+        else panel.rows=std::move(fresh);
+        panel.selected=selected; panel.refresh=false;
+        if (panel.rows.empty() && panel.status.empty()) panel.report("No eligible machines on this site.");
+        if (!panel.rows.empty() && panel.status=="No eligible machines on this site.") panel.status.clear();
     }
     if (submit && panel.rows.size() > panel.selected) {
         const auto& row=panel.rows[panel.selected];
         auto name=w->name(row.slot);
         auto request=reinterpret_cast<decltype(&DTMWorldRequest)>(dlsym(RTLD_DEFAULT,"DTMWorldRequest"));
-        if (time-panel.clicked>.4 || current.generation!=panel.generation+1 || !name || row.model!=name)
+        const auto* entry=current.vehicle(row.slot);
+        if (time-panel.clicked>.4 || current.generation!=panel.generation+1 || !name || row.model!=name ||
+            (!row.catalogID.empty() && (!entry || row.catalogID!=entry->id)))
             panel.report("Selection expired or machine changed. Reopen the menu.");
         else if (!playing()) panel.report("Cannot confirm single-player gameplay.");
         else {
