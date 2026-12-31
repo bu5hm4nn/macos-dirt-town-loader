@@ -19,6 +19,7 @@
 #endif
 #ifdef DTM_SPAWNER
 #include "placement-menu.hpp"
+#include "inspector.hpp"
 #include "../../bindings/macos/station-native.hpp"
 #endif
 #ifdef DTM_LUAU_PROBE
@@ -78,12 +79,24 @@ void dispatch(uintptr_t site, bool frame) {
         probe::drawWater();
 #elif defined(DTM_SPAWNER)
         placement::drawPanel(imgui);
+        if (placement::panel.open) dtm::inspector::view.close();
+        else dtm::inspector::view.draw(placement::now());
 #endif
         std::lock_guard lock(mouseLock);
         if (!mouseUsers.empty()) ml_free_mouse();
     } else if (site) {
         sink->tick(site);
 #ifdef DTM_SPAWNER
+        static auto toggle=reinterpret_cast<int(*)()>(dlsym(RTLD_DEFAULT,"DTMInspectorToggleV1"));
+        auto& inspector=dtm::inspector::view;
+        if (toggle && toggle() && !placement::panel.open) {
+            if (inspector.open) inspector.close();
+            else inspector.open=placement::playing() && dtm::localSession(site);
+        }
+        if (inspector.open) {
+            if (dtm::localSession(site)) inspector.capture(site,MLBind(),placement::now());
+            else inspector.close();
+        }
         if (sink->flushWorld && (placement::panel.open || placement::pending.slot || placement::receipt.slot>=0))
             placement::flush(site,[]{ placement::menuStep(sink->flushWorld); });
 #endif

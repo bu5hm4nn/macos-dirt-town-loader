@@ -55,7 +55,22 @@ Only selected IDs load. Include dependencies explicitly. Do not place plugins in
 
 Use a trusted, unpacked folder such as `mods/terrain_test/override/props.toml`. The path inside `override/` is relative to the game data, **not** to the Steam folder. No dylib or manifest is required for this layout. Include `terrain_test` with your other IDs in `bash steam-options.sh terrain_test machine_info`. Preflight prints the number of selected override paths. Changes require a restart.
 
-The runtime gives Dirt Town a private copy of `data.pack`; Steam's file is not edited. Check `macloader/macloader.log` for `data overrides on`. A normal exit removes the launch's temporary copy. Omit the ID and restart to remove its effects on game data. This does **not** reverse save changes. Back up saves before testing. Selected `[[site_edit]]` manifests can replace, delete or append text in the private copy. Check `macloader/macloader.log` for edited or skipped paths. ZIP discovery and automatic Workshop installation are not supported.
+The runtime gives Dirt Town a private copy of `data.pack`; Steam's file is not edited. Check `macloader/macloader.log` for `data overrides on`. A normal exit removes the launch's temporary copy. Omit the ID and restart to remove its effects on game data. This does **not** reverse save changes. Back up saves before testing. Selected `[[site_edit]]` manifests can replace, delete or append text in the private copy. Check `macloader/macloader.log` for edited or skipped paths. Changes to Workshop subscriptions are never made by the loader.
+
+## ZIP packages and profile content
+
+Place a trusted data ZIP directly in `mods/`. Run `bash steam-options.sh my_mod` with the package ID, not the filename extension. A top-level `mod.toml` uses the ZIP stem; nested `my_mod/mod.toml` or `mods/my_mod/override/` uses `my_mod`. A folder wins over a ZIP. Park files with `_`. Preflight can populate a verified `mods/.unpacked/` cache. With the game closed you can move old cache entries out; they are rebuilt on demand. Extract native plugin ZIPs manually and review their contents before selecting a plugin.
+
+**Sites and official machine wrappers:** Quit the game, back up your profile, and use the runtime folder in Terminal. Replace `12345` with the existing numeric folder under `~/Library/Application Support/Dirt Town/` and `my_mod` with the trusted package ID. First preview, then run the second command only if the targets are correct:
+
+```sh
+./dtm-source --root "$PWD" --install-content 12345 my_mod --check
+./dtm-source --root "$PWD" --install-content 12345 my_mod
+```
+
+This copies `sites/<name>/<name>.toml` and companions into that profile's `sites/`, or flat `official/<name>/` format-2 packages into its `mods/`. Each folder is installed separately. A wrapper's outer plugins and overrides are ignored; do not put that wrapper in Steam options. For sites with additional overrides, include the package ID in Steam options too. Restart and check the game's Sites or MODS page. The game validates payloads.
+
+Manual or edited destinations are not replaced. Unchanged managed packages can be updated by repeating the command. Previous versions remain at the backup path printed on update. Removing a ZIP or launch ID does **not** remove installed content. To uninstall, quit and move only the installed content folder to a backup outside the profile. Never move saves or Workshop folders.
 
 ## Troubleshooting and removal
 

@@ -1,0 +1,21 @@
+--- src/mod_dirs.cpp
++++ src/mod_dirs.cpp
+@@ -125,1 +125,1 @@
+-        if (cdOff + cdSize > (uint64_t)size || cdSize > (256ull << 20)) { err = "its list of files is broken"; return false; }
++        if (count > 8192 || cdOff > (uint64_t)size || cdSize > (uint64_t)size - cdOff || cdSize > (16ull << 20)) { err = "its list of files is broken or too large"; return false; }
+@@ -136,1 +136,3 @@
+-            z.name.assign((const char*)&cd[q + 46], nl);
++            unsigned type = R16(&cd[q + 40]) & 0170000;
++            if (!nl || nl > 512 || (type && type != 0100000 && type != 0040000)) { err = "invalid ZIP name or non-regular entry"; return false; }
++            z.name.assign((const char*)cd.data() + q + 46, nl);
+@@ -161,7 +163,6 @@
+         if (!b.empty() && fread(b.data(), 1, b.size(), f) != b.size()) { why = "it is cut short"; return false; }
+-        if (z.method == 0) out.assign((const char*)b.data(), b.size());
++        if (z.method == 0) out.assign(b.begin(), b.end());
+         else {
+-            dtz::Inflate in; in.in = b.data(); in.n = b.size(); in.out.reserve((size_t)z.usize);
+-            if (!in.Run()) { why = "it does not unpack"; return false; }
+-            out = std::move(in.out);
++            if (!inflateBounded(b, z.usize, out)) { why = "it does not unpack"; return false; }
++            // Apple zlib writes at most the declared size plus one sentinel.
+         }

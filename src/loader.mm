@@ -402,6 +402,10 @@ void load(NSDictionary* spec) {
     initialize(m,h,init);
 }
 } // namespace
+extern "C" int DTMInspectorToggleV1() {
+    auto& s=state();
+    return s.options.developer && s.api.KeyPressed && s.api.KeyPressed("mod_loader","inspector key");
+}
 extern "C" const char* DTMPluginRootV1() { return state().root.c_str(); }
 extern "C" const char* DTMRunLogV1() {
     // The Windows mod reads the active scene from dirttown.log. On macOS each

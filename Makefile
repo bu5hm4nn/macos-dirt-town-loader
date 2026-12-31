@@ -110,3 +110,4 @@ test: all test-reload build/parity418 fyf-tests route-preview build/routes build
       build/windows/hello.dylib build/community/hello.dylib build/limits/hello.dylib
 	./build/parity418
 	./build/test
+	bash tests/packages.sh

@@ -37,6 +37,8 @@ section() {
         END {if (starts!=1 || stops!=1 || active || lines<2) exit 1}
     ' "${4:-$base/src/$1}" || { echo "Review source boundaries in $1: $2" >&2; exit 1; }
 }
+patch -s -F 0 -o "$work/mod_dirs.cpp" "$base/src/mod_dirs.cpp" < platform/macos/patches/packages.patch
+section mod_dirs.cpp 'bool Ends(' 'fs::path ZipPath(' "$work/mod_dirs.cpp" > "$work/packages.inc"
 patch -s -F 0 -o "$work/manifest.cpp" "$base/src/manifest.cpp" < platform/macos/patches/manifest.patch
 {
     section manifest.cpp 'std::string Lower(' 'bool ReadAll('
@@ -88,7 +90,7 @@ definition kit_spawner.cpp 'void Sheet(' "$work/kit_spawner.cpp" > "$work/spawne
     section ml_api.cpp 'void Frame(' 'int Cards('
     section ml_api.cpp 'bool DropModule(' 'const char* TakeToast('
 } > "$work/events.inc"
-for f in edit.inc read-edits.inc apply-edits.inc hotkeys.inc settings.inc spawner-tabs.inc spawner-style.inc spawner-sheet.inc events.inc manifest.inc declare-settings.inc; do
+for f in packages.inc edit.inc read-edits.inc apply-edits.inc hotkeys.inc settings.inc spawner-tabs.inc spawner-style.inc spawner-sheet.inc events.inc manifest.inc declare-settings.inc; do
     if ! cmp -s "$work/$f" "$out/$f"; then mv "$work/$f" "$out/$f"; fi
 done
 printf 'Verified veilednet %s (unaltered upstream source)\n' "$rev"

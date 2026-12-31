@@ -1,0 +1,17 @@
+# Windows parity release plan
+
+Reference: veilednet 4.1.8 (`74168ad`), Community 4.0.12 SDK, public Steam `8bc760ee0dcf`. Compare observable behavior, not just declarations. Keep MLApi v5 and the published 4.1.7-rc.2 plugin workflow compatible. No fallback to a different game build.
+
+## Work and acceptance criteria
+
+1. **Packages.** Reuse the pinned ZIP reader and root discovery. Resolve selected IDs from root, nested and `mods/` ZIP layouts, prefer folders, honor parked/disabled packages, check paths, quotas and CRCs. Keep native code explicitly selected. Verify dependency order, `needs`, loose overrides, text edits and conflicts. Keep profiles out of ordinary launch and preflight writes.
+2. **Profile content.** Stage packaged sites and format-2 `official/` wrappers into an explicitly chosen existing profile. Never load a wrapper's outer code. Check ownership and hashes, preserve manual or changed files, avoid Workshop metadata and saves. Test fresh, repeated, changed and refused installs in disposable fixtures. Compare Windows first-run discovery and orphan cleanup separately; do not silently delete local content.
+3. **Mod API.** Exercise both SDKs, the unchanged previous Actions binary, existing INIs, five activated events, shared camera/cab calls, hot reload and HUD. The other four event dispatchers are not active in either Windows reference. Distinguish compatible shared calls from unsupported arbitrary Windows targets.
+4. **World and Spawner.** Test the unified sheet, station capacity, changed quotes, exact-instance returns, duplicate vehicles, dynamic Relocate, confirmation and session changes. Add seated orders and permanent Remove only with verified native placement, ownership, attachment and authority services. A return must never substitute for removal. No automated purchases, returns or save edits.
+5. **Script parity.** Require a game-owned registration point, scoped lifetimes, budgets, environment isolation and authority before exposing extended Luau to game scripts. Compare Windows loader, machine, world, terrain/water, weather and job calls. A private VM or mock host does not count as game integration.
+6. **Other Windows services.** Compare modder tools, inspector, notices, plugin failure recovery, automatic discovery, official payload updates and multiplayer behavior. Unknown authority stays read-only. Verify each additional game build separately before enabling it. Win32 process APIs, PE binaries, addresses and SEH are not portable MLApi guarantees.
+7. **Distribution.** Clean archive build, licenses, ARM64 signatures, launcher checks, SDK-only builds, SHA-256, commit/version, migration and rollback. Run Windows reference CI after approved push. Record live, fixture-only and unavailable features separately. No tag or publication without approval.
+
+## Final testing
+
+Use an extracted candidate and backed-up disposable single-player save. Check the existing mod with its prior settings; verify menu, vehicle transitions, camera and cab. Verify stock and Workshop categories and review/cancel first. On clear ground test excavator Relocate, then manually confirm one Bring order more than 40 m from the station. Verify one charge and the new instance or station fallback. Test station delivery and exact duplicate return separately. Do not retry an uncertain order. Check exit, autosave and relaunch. Restore the previous launch line to roll back; a loader rollback does not revert a save.

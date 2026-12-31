@@ -6,6 +6,7 @@ Target: [veilednet v4.1.8](https://github.com/veilednet/DirtTownModLoader/tree/7
 
 | Upstream source | Shared behaviour | Platform boundary |
 | --- | --- | --- |
+| `src/mod_dirs.cpp`, `TopKey`, ZIP reader, `SafeName`, `Roots` | Package roots, supported methods, sizes, CRC and machine format key | `platform/macos/packages.mm` uses bounded system zlib. Swift selects explicit IDs, verifies the content cache and installs only requested profile content. It does not run Windows profile discovery or orphan deletion. |
 | `src/kit_light.cpp`, whole file | Draw-item dispatch, camera callback before the original, cab callback on both sides of the original | `platform/macos/render.cpp` adapts ARM64 signatures. The float delta is transported as bits through the upstream integer slot, not numerically converted. |
 | `src/ml_api.cpp`, selected definitions | Event names, subscription limits, owner fault cutoff, slot reuse, in-flight accounting, callback dispatch, trailer-mask chaining, `DropModule` and string copy semantics | `platform/macos/events.cpp` maps launch-time owners and translates guarded calls to C++ exception handling. It does not catch access violations. `src/loader.mm` retains the reload lock, manifest allowlist and native lifecycle. Tick does not populate Windows game globals. |
 | `src/manifest.cpp`, `Edit`, `site_edit` declarations and edit loop | Exact-match counting, replacement, deletion, append spacing, skipped rows, replacement labels | The launcher rejects malformed rows. `src/fyf/overrides.mm` reads the winning staged file or host pack entry and writes only private staging files. `make test-pack-edit` requires the installed public pack and pinned host source; it checks an offline round trip and the original checksum. |
@@ -16,12 +17,13 @@ Target: [veilednet v4.1.8](https://github.com/veilednet/DirtTownModLoader/tree/7
 
 Game-specific render, session and station bindings live in `bindings/macos/`. The provider in `src/fyf/` owns callback lifetimes. `include/` is the plugin interface, not a platform porting layer for plugin authors. The Windows SDK declarations and existing SDK ZIP paths remain intact.
 
-**Not shared yet:** desktop startup, package discovery, INI editing, hot-reload file watching, HUD and parts of F10 presentation, order execution, terrain and Luau services. The Mac runtime's exact-instance Send Back and free Relocate are intentional differences. The original source includes Windows-only code that the Mac build does not compile. Do not copy Windows game addresses, image layouts or calling conventions into a Mac binding.
+**Not shared yet:** desktop startup, folder enumeration, profile transactions, INI editing, hot-reload file watching, HUD and parts of F10 presentation, order execution, terrain and Luau services. The Mac runtime's exact-instance Send Back and free Relocate are intentional differences. The original source includes Windows-only code that the Mac build does not compile. Do not copy Windows game addresses, image layouts or calling conventions into a Mac binding.
 
 ## Verify and build
 
 `upstream/DirtTownModLoader/` contains only the pristine files needed here, not a second full checkout or prebuilt binaries. `upstream/veilednet.rev` records the commit, `upstream/veilednet.blobs` the file identities. `tools/prepare-veilednet.sh` verifies the files offline and selects contiguous definitions into `build/veilednet/` using checked boundaries and `#line` records. The vendored sources are never patched. [Reviewable patches](../platform/macos/patches/) apply only to temporary build copies, with zero fuzz:
 
+- `packages.patch`: bound ZIP metadata and output, reject non-regular entries and use system zlib with a fixed output limit.
 - `manifest.patch`: retain duplicate-key, table and nested-array rejection, pass in the launcher’s validated UTF-8 input and defer required-file resolution to Swift.
 - `settings.patch`: read complete physical lines instead of splitting at 1,023 bytes and leave legacy INIs untouched at startup.
 - `spawner.patch`: take simulation snapshots, preserve keyboard and row-click review, and replace the unverified Remove action with Relocate.

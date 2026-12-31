@@ -11,4 +11,5 @@ dbac54e157da29130d691a8c82ca8d2d09ff1a28  src/ml_api.cpp
 c52eec745e9a82229a0fabe5e723e0ded7b6bedb  src/ml_api.h
 a91b1f8448529f2f4ae154e58976af92ecd96376  src/mod_config.cpp
 60dea53274ecfa51299220ebbe1b0544f915b5f8  src/mod_config.h
+7da5477fc48220f08e833bbf495d6db828afa9d8  src/mod_dirs.cpp
 af5a4dcf75e52d5c63dc2d6ff473cc90b029ecee  tests/catalog.cpp

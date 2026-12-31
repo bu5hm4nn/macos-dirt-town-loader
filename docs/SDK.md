@@ -16,6 +16,12 @@ bash tools/build-mod.sh machine_info examples/machine_info/machine_info.cpp exam
 
 This produces `build/mods/machine_info/{machine_info.dylib,mod.toml}`. Quit the game before replacing a library. Copy the whole `machine_info` folder into the runtime's `mods` directory, then run `bash steam-options.sh machine_info rak_modsettings` from the runtime folder and paste the printed launch line into Steam. The runtime already includes a copy of this example. In a single-player site press Ctrl+Shift+M to toggle the card. Logs go to `mods/modloader.log`.
 
+## Developer tools
+
+Set `modder mode = true` in `mod_configs/mod_loader.ini` and restart. In a single-player site press `Ctrl+F6` (`inspector key`) for a filterable machine list with slots, distances and the controlled machine. Select a row for position and forward direction. This view uses copied values, not the Windows raw memory browser. F10 closes it.
+
+`test mod = my_mod` lets one explicitly selected folder ignore its manifest game list in the paired launcher. It does not bypass host or executable verification, missing dependencies, file checks or official package format checks. Use disposable saves. Clear this value and disable modder mode before testing a public build.
+
 ## Developer hot reload
 
 For trusted local builds only. Create or edit `mod_configs/mod_loader.ini` in the **runtime** folder, setting both options, then restart once:
@@ -63,7 +69,7 @@ Use `dtm-source --macloader … --windows-manifest` (the runtime helper supplies
 - `mods/<id>/mod.toml` and `mods/<id>/<game path>` for manifest-based data-only folders. Keep non-game assets out of the flat tree. Top-level manifest/readmes, `docs/`, `loader/`, `official/`, `sites/`, hidden entries, binaries and ZIPs are skipped.
 - `mods/<id>/<id>.dylib` and `mod.toml` plus `override/` for combined plugins and data. `needs` resolves game files under `override/` and maps `<id>.dll` to the native binary beside the manifest. No DLL translation or implicit binary discovery.
 
-Paths are lowercased for matching. Dependencies load first, then explicit selection order; later files win with a conflict notice. Missing required files, symlinks, duplicate case-folded names within a mod and unsupported directives fail preflight. Use regular nonempty files, at most 256 MiB each and 512 MiB combined. Limits also apply to directory depth, path lengths, the host's cache index and the launch plan. Data-only packages cannot request events. Reloading code does not rebuild data. Unpack folders first; no automatic ZIP loader or site installer.
+Paths are lowercased for matching. Dependencies load first, then explicit selection order; later files win with a conflict notice. Missing required files, symlinks, duplicate case-folded names within a mod and unsupported directives fail preflight. Use regular nonempty files, at most 256 MiB each and 512 MiB combined. Limits also apply to directory depth, path lengths, the host's cache index and the launch plan. Data-only packages cannot request events. Reloading code does not rebuild data. Selected data packages also resolve from stored or Deflate ZIPs under `mods/` (UTF-8 names, up to 8,192 entries and 512 MiB expanded per selected package). A local folder takes precedence. Native plugins require manual extraction. Ship a site as `sites/<name>/<name>.toml` plus flat companions or an official format-2 wrapper as `official/<name>/mod.toml` plus flat assets. Use the runtime guide's explicit `--install-content` step; do not include Workshop metadata. Profile folders are never auto-installed on launch.
 
 ### Windows text edits
 

@@ -12,6 +12,7 @@ struct Plugin: Encodable {
     let id: String
     let path: String
     var dataOnly = false
+    var contentOnly = false
     var edits = [[String:String]]()
     var trailers = [[String:String]]()
     var events: [String] = []
@@ -82,7 +83,8 @@ func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
     var result = [String:String](), owners = [String:String]()
     var bytes = 0, visited = 0
     for mod in mods {
-        let folder = root.appendingPathComponent("mods/\(mod.id)")
+        if mod.contentOnly { continue }
+        let folder = URL(fileURLWithPath:mod.path).deletingLastPathComponent()
         let sub = folder.appendingPathComponent("override")
         let explicit = fm.fileExists(atPath: sub.path)
         if !mod.dataOnly && !explicit { continue }
@@ -128,7 +130,7 @@ func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
             }
         }
         try collect(explicit ? sub : folder, [])
-        if mod.dataOnly && names.isEmpty && mod.trailers.isEmpty && mod.edits.isEmpty { throw LaunchError("\(mod.id): no loose data files") }
+        if mod.dataOnly && names.isEmpty && mod.trailers.isEmpty && mod.edits.isEmpty && !fm.fileExists(atPath:folder.appendingPathComponent("sites").path) { throw LaunchError("\(mod.id): no loose data files") }
     }
     // The pinned source host uses a bounded 64 KiB cache stamp.
     let prefix = Bundle.main.executableURL!.resolvingSymlinksInPath().deletingLastPathComponent().path.utf8.count
@@ -138,12 +140,84 @@ func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
     return result
 }
 
-func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
+func packageFolder(root: URL, id: String, windows: Bool) throws -> URL? {
     guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
         throw LaunchError("Invalid plugin ID: \(id)")
     }
     if id.hasPrefix("_") { return nil }
-    let folder = root.appendingPathComponent("mods/\(id)")
+    let fm = FileManager.default
+    let dir = root.appendingPathComponent("mods")
+    let folder = dir.appendingPathComponent(id)
+    guard dir.resolvingSymlinksInPath().path == dir.path else { throw LaunchError("Unexpected mods symlink") }
+    if !windows || fm.fileExists(atPath:folder.path) || (try? fm.destinationOfSymbolicLink(atPath:folder.path)) != nil { return folder }
+    let archives = try fm.contentsOfDirectory(atPath:dir.path).filter {
+        !$0.hasPrefix("_") && !$0.hasPrefix(".") && $0.lowercased().hasSuffix(".zip")
+    }.sorted()
+    guard archives.count <= 128 else { throw LaunchError("Too many mod archives") }
+    for name in archives {
+        let archive = dir.appendingPathComponent(name)
+        let info = try archive.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? 0) <= 1024*1024*1024 else { continue }
+        let result = DTMReadArchive(archive.path,id)
+        if let message = result["error"] as? String { throw LaunchError("\(name): \(message)") }
+        guard let files = result["files"] as? [String:Data] else { continue }
+        // Never start native code just because a selected folder went missing.
+        guard !files.keys.contains(where:{ ["dylib","dll","so","exe"].contains(($0 as NSString).pathExtension.lowercased()) }) else {
+            throw LaunchError("\(id): extract trusted native plugins manually; ZIP selection is data only")
+        }
+        var hash = SHA256()
+        for path in files.keys.sorted() {
+            hash.update(data:Data(path.utf8)); hash.update(data:Data([0])); hash.update(data:Data(SHA256.hash(data:files[path]!)))
+        }
+        let cache = dir.appendingPathComponent(".unpacked")
+        try plainDirectory(cache,create:true)
+        let dest = cache.appendingPathComponent(hash.finalize().map { String(format:"%02x",$0) }.joined())
+        if !fm.fileExists(atPath:dest.path) {
+            let temp = cache.appendingPathComponent(UUID().uuidString)
+            try fm.createDirectory(at:temp,withIntermediateDirectories:false)
+            defer { try? fm.removeItem(at:temp) }
+            for (relative,bytes) in files {
+                let out = temp.appendingPathComponent(relative)
+                try fm.createDirectory(at:out.deletingLastPathComponent(),withIntermediateDirectories:true)
+                try bytes.write(to:out,options:.withoutOverwriting)
+            }
+            try fm.moveItem(at:temp,to:dest)
+        }
+        var seen=0
+        func verify(_ parent:URL,_ prefix:String) throws {
+            try plainDirectory(parent)
+            for item in try fm.contentsOfDirectory(atPath:parent.path) {
+                let path=prefix+item, child=parent.appendingPathComponent(item)
+                let attrs=try child.resourceValues(forKeys:[.isSymbolicLinkKey,.isDirectoryKey,.isRegularFileKey,.fileSizeKey])
+                guard attrs.isSymbolicLink == false, path.utf8.count<=1024 else { throw LaunchError("Invalid ZIP cache path") }
+                if attrs.isDirectory == true {
+                    guard files.keys.contains(where:{$0.hasPrefix(path+"/")}) else { throw LaunchError("Unexpected ZIP cache directory") }
+                    try verify(child,path+"/")
+                } else {
+                    guard attrs.isRegularFile == true, let bytes=files[path], attrs.fileSize==bytes.count,
+                          try Data(contentsOf:child)==bytes else { throw LaunchError("Modified ZIP cache for \(id)") }
+                    seen += 1
+                }
+            }
+        }
+        try verify(dest,"")
+        guard seen==files.count else { throw LaunchError("Incomplete ZIP cache for \(id)") }
+        print("Package \(id) from \(name)")
+        return dest
+    }
+    return folder
+}
+
+func plainDirectory(_ url:URL,create:Bool=false) throws {
+    let fm=FileManager.default
+    if create && !fm.fileExists(atPath:url.path) { try fm.createDirectory(at:url,withIntermediateDirectories:false) }
+    let attrs=try url.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+    guard attrs.isDirectory==true, attrs.isSymbolicLink==false, url.resolvingSymlinksInPath().path==url.path else { throw LaunchError("Expected a local directory: \(url.path)") }
+}
+
+func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
+    guard let folder=try packageFolder(root:root,id:id,windows:windows) else { return nil }
+    try plainDirectory(folder)
     let file = folder.appendingPathComponent("mod.toml")
     let binary = folder.appendingPathComponent("\(id).dylib")
     for url in [file, binary] {
@@ -152,11 +226,14 @@ func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
     let fm = FileManager.default
     let override = folder.appendingPathComponent("override")
     let layout = windows && fm.fileExists(atPath: override.path)
-    if layout && !fm.fileExists(atPath: file.path) {
+    if windows && fm.fileExists(atPath:folder.appendingPathComponent("official").path) {
+        throw LaunchError("\(id): use --install-content for official packages; outer code is not loaded")
+    }
+    if (layout || (windows && fm.fileExists(atPath:folder.appendingPathComponent("sites").path))) && !fm.fileExists(atPath: file.path) {
         guard !fm.fileExists(atPath: binary.path), (try? fm.destinationOfSymbolicLink(atPath:file.path)) == nil else {
             throw LaunchError("\(id): a native plugin requires a regular mod.toml")
         }
-        return Plugin(id:id,path:"",dataOnly:true)
+        return Plugin(id:id,path:binary.path,dataOnly:true,contentOnly:!layout)
     }
     let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let bytes = info.fileSize, bytes <= 1024*1024 else {
@@ -183,13 +260,16 @@ func plugin(root: URL, id: String, windows: Bool) throws -> Plugin? {
 }
 
 // Only reorder explicitly selected mods. A manifest cannot authorize another binary.
-func resolve(_ mods: [Plugin], game: URL) throws -> [Plugin] {
+func resolve(_ mods: [Plugin], game: URL, testMod:String) throws -> [Plugin] {
     var selected = [String:Plugin](), ordered = [Plugin]()
     for mod in mods {
         let id = mod.id.lowercased()
         guard selected[id] == nil else { throw LaunchError("Duplicate mod ID: \(mod.id)") }
         if !mod.games.isEmpty && !mod.games.contains("any") {
-            guard mod.games.contains("8bc760ee0dcf"), try nativeUUID(game) == "CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB" else {
+            if id==testMod && !mod.games.contains("8bc760ee0dcf") {
+                // Only the paired launcher can set testMod after verifying its game and host.
+                FileHandle.standardError.write(Data("Developer test mod: ignoring only \(id)'s manifest game list\n".utf8))
+            } else if try !mod.games.contains("8bc760ee0dcf") || nativeUUID(game) != "CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB" {
                 throw LaunchError("\(mod.id): no matching verified native game build")
             }
         }
@@ -236,9 +316,91 @@ func nativeUUID(_ image: URL) throws -> String {
     }
 }
 
+// Explicit content transaction. No profile enumeration or writes during normal launch.
+func installContent(root:URL, id:String, profileID:String, checkOnly:Bool, game:URL) throws {
+    let fm=FileManager.default
+    guard !profileID.isEmpty, profileID.utf8.allSatisfy({ (48...57).contains($0) }),
+          let folder=try packageFolder(root:root,id:id,windows:true) else { throw LaunchError("Expected an existing numeric profile and active package ID") }
+    try plainDirectory(folder)
+    #if DTM_TEST_HOST
+    let profile=root.appendingPathComponent("profiles/\(profileID)")
+    #else
+    guard try nativeUUID(game)=="CF5E3BC2-DA54-39D5-801C-3FD6C06C0FCB" else { throw LaunchError("Unsupported game for content installation") }
+    let profile=fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Dirt Town/\(profileID)")
+    #endif
+    try plainDirectory(profile)
+    let wrapper=folder.appendingPathComponent("mod.toml")
+    if fm.fileExists(atPath:wrapper.path) {
+        let attrs=try wrapper.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
+        guard attrs.isRegularFile==true, wrapper.resolvingSymlinksInPath().path==wrapper.path, (attrs.fileSize ?? Int.max)<=1024*1024,
+              let spec=try manifest(String(contentsOf:wrapper,encoding:.utf8),id:id,binary:folder.appendingPathComponent(id+".dylib"),windows:true),
+              spec.games.isEmpty || spec.games.contains("any") || spec.games.contains("8bc760ee0dcf") else { throw LaunchError("Disabled or incompatible wrapper") }
+    }
+    let official=fm.fileExists(atPath:folder.appendingPathComponent("official").path)
+    let source=folder.appendingPathComponent(official ? "official":"sites")
+    let target=profile.appendingPathComponent(official ? "mods":"sites")
+    try plainDirectory(source); try plainDirectory(target)
+    let marker=".dtm-installed.json"
+    func inventory(_ dir:URL, installed:Bool) throws -> [String:String] {
+        var digests=[String:String](), bytes=0
+        for name in try fm.contentsOfDirectory(atPath:dir.path) {
+            if installed && name==marker { continue }
+            let url=dir.appendingPathComponent(name)
+            let info=try url.resourceValues(forKeys:[.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard info.isSymbolicLink==false else { throw LaunchError("Link in content folder") }
+            if !installed && info.isDirectory==true { continue }
+            guard !name.hasPrefix("."), !["workshop.toml","modloader-installed.txt"].contains(name.lowercased()),
+                  !["dll","dylib","exe","so","zip"].contains(url.pathExtension.lowercased()),
+                  info.isRegularFile==true, let size=info.fileSize, size<=256*1024*1024, digests.count<8192,
+                  bytes+size<=512*1024*1024 else { throw LaunchError("Unmanaged, reserved or oversized file: \(name)") }
+            bytes+=size
+            digests[name]=SHA256.hash(data:try Data(contentsOf:url)).map{ String(format:"%02x",$0) }.joined()
+        }
+        return digests
+    }
+    struct Receipt:Codable { let owner:String; let hashes:[String:String] }
+    var jobs=[(URL,URL,Receipt,Bool)](), found=0
+    for name in try fm.contentsOfDirectory(atPath:source.path).sorted() where !name.hasPrefix(".") && !name.hasPrefix("_") {
+        let src=source.appendingPathComponent(name), dest=target.appendingPathComponent(name)
+        guard try src.resourceValues(forKeys:[.isDirectoryKey]).isDirectory==true else { continue }
+        try plainDirectory(src)
+        let hashes=try inventory(src,installed:false)
+        guard hashes[official ? "mod.toml":name+".toml"] != nil else { throw LaunchError("Missing content manifest in \(name)") }
+        if official && !DTMOfficialFormat2(src.appendingPathComponent("mod.toml").path) { continue }
+        found+=1
+        let exists=fm.fileExists(atPath:dest.path)
+        if exists {
+            try plainDirectory(dest)
+            let note=dest.appendingPathComponent(marker)
+            let attrs=try note.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
+            guard note.resolvingSymlinksInPath().path==note.path, attrs.isRegularFile==true, (attrs.fileSize ?? Int.max)<=4*1024*1024 else { throw LaunchError("Unmanaged destination: \(name)") }
+            let receipt=try JSONDecoder().decode(Receipt.self,from:Data(contentsOf:note))
+            guard receipt.owner==id, try inventory(dest,installed:true)==receipt.hashes else { throw LaunchError("Keeping local changes or other owner's content: \(name)") }
+            if hashes==receipt.hashes { print("Unchanged: \(name)"); continue }
+        }
+        jobs.append((src,dest,Receipt(owner:id,hashes:hashes),exists))
+    }
+    guard found>0 else { throw LaunchError("No matching site or format-2 payload") }
+    for (src,dest,receipt,exists) in jobs {
+        if checkOnly { print("Would install \(dest.lastPathComponent) in \(target.lastPathComponent)"); continue }
+        let temp=profile.appendingPathComponent(".dtm-stage-"+UUID().uuidString)
+        try fm.createDirectory(at:temp,withIntermediateDirectories:false)
+        var installed=false
+        defer { if !installed { try? fm.removeItem(at:temp) } }
+        for file in receipt.hashes.keys { try fm.copyItem(at:src.appendingPathComponent(file),to:temp.appendingPathComponent(file)) }
+        guard try inventory(temp,installed:false)==receipt.hashes else { throw LaunchError("Content changed during copy") }
+        try JSONEncoder().encode(receipt).write(to:temp.appendingPathComponent(marker),options:.withoutOverwriting)
+        guard renamex_np(temp.path,dest.path,exists ? UInt32(RENAME_SWAP):UInt32(RENAME_EXCL))==0 else { throw LaunchError("Could not commit content: \(String(cString:strerror(errno)))") }
+        installed=true
+        print("Installed: \(dest.lastPathComponent)")
+        if exists { print("Previous copy retained: \(temp.path)") }
+    }
+}
+
 func launch() throws {
     let usage = "usage: dtm [--check] [--game PATH] [--root DIR] [--adapter PATH | --macloader PATH] [--windows-manifest] MOD ... [--steam-command %command%]"
     var checkOnly = false
+    var contentProfile:String?
     var adapter: String?, macloader: URL?
     var windows = false
     let fm = FileManager.default
@@ -260,6 +422,9 @@ func launch() throws {
             }
             if arg == "--macloader" { macloader = url }
             else { adapter = url.path }
+        case "--install-content":
+            guard contentProfile==nil, let id=args.popFirst() else { throw LaunchError(usage) }
+            contentProfile=id
         case "--windows-manifest": windows = true
         case "--check": checkOnly = true
         case "--steam-command": steam = Array(args); args = []
@@ -279,6 +444,10 @@ func launch() throws {
     let loader = Bundle.main.executableURL!.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("libdtm.dylib")
     guard fm.isExecutableFile(atPath: game.path), fm.isReadableFile(atPath: loader.path), !loader.path.contains(":") else {
         throw LaunchError("Missing executable or invalid loader path: \(game.path), \(loader.path)")
+    }
+    if let profile=contentProfile {
+        guard names.count==1, steam==nil, macloader==nil, adapter==nil, customRoot != nil else { throw LaunchError("Use --root DIR --install-content PROFILE_ID MOD_ID [--check] separately from launch") }
+        return try installContent(root:root,id:names[0],profileID:profile,checkOnly:checkOnly,game:game)
     }
     let configs = root.appendingPathComponent("mod_configs")
     guard configs.resolvingSymlinksInPath().path == configs.path else { throw LaunchError("Unexpected mod_configs symlink") }
@@ -320,7 +489,12 @@ func launch() throws {
         unsetenv("ML_LOG")
         adapter = bridge.path
     }
-    let mods = try resolve(names.compactMap { try plugin(root: root, id: $0, windows: windows) }, game: game)
+    #if DTM_SOURCE_HOST || DTM_TEST_HOST
+    let testMod=macloader == nil ? "" : DTMTestMod(root.path)
+    #else
+    let testMod=""
+    #endif
+    let mods = try resolve(names.compactMap { try plugin(root: root, id: $0, windows: windows) }, game: game, testMod:testMod)
     guard !mods.isEmpty else { throw LaunchError("No enabled plugins") }
     let overrides = windows ? try dataFiles(mods,root:root) : [:]
     let editCount = mods.reduce(0) { $0 + $1.edits.count }

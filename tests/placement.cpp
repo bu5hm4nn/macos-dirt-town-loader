@@ -2,6 +2,7 @@
 #ifdef DTM_TEST_PANEL
 #include "../src/fyf/placement-menu.hpp"
 #include "imgui_internal.h"
+#include "../src/fyf/inspector.hpp"
 #endif
 #include <cassert>
 #include <cstdio>
@@ -70,6 +71,15 @@ static void panelTest() {
     auto& io=ImGui::GetIO(); io.IniFilename=nullptr; io.DisplaySize={1440,900};
     unsigned char* pixels; int width,height;
     io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
+    dtm::inspector::View inspector;
+    inspector.open=true; inspector.capture(ml_site_now,MLBind(),1);
+    assert(inspector.rows.size()==2 && inspector.rows[0].controlled && inspector.rows[1].slot==2);
+    assert(inspector.rows[1].name=="dozer" && inspector.rows[1].distance==35);
+    inspector.selected=2;
+    ImGui::NewFrame(); inspector.draw(1.1); ImGui::Render();
+    assert(freed==1 && ImGui::FindWindowByName("Machine inspector###dtminspector"));
+    inspector.draw(1.6); assert(!inspector.open && inspector.rows.empty()); freed=0;
+    puts("PASS: read-only developer inspector, sparse slots, distances and stale frame closure");
     ImGuiContextHook hook{}; hook.Type=ImGuiContextHookType_EndFramePre;
     hook.Callback=[](ImGuiContext*,ImGuiContextHook*){ drawPanel(); };
     ImGui::AddContextHook(ctx,&hook);

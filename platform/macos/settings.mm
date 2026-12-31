@@ -33,6 +33,13 @@ struct Store {
 static Store& store() { static Store s; return s; }
 }
 
+// Use the original ReadOptions for the launcher's one developer exception too.
+extern "C" NSString* DTMTestMod(NSString* root) {
+    cfg::Store reader;
+    reader.ReadOptions(root.fileSystemRepresentation);
+    return [NSString stringWithUTF8String:reader.options.testMod.c_str()] ?: @"";
+}
+
 namespace dtm {
 namespace settings {
 namespace {
@@ -96,7 +103,7 @@ Options initialize(const fs::path& root,cfg::LogFn log) {
     s.g_dir=root/"mod_configs";
     s.ReadOptions(root);
     const auto hot=cfg::Low(s.Get("mod_loader","hot reload"));
-    return {s.options.luau,s.options.developer && (hot=="true" || hot=="1" || hot=="yes" || hot=="on"),s.options.spawner};
+    return {s.options.luau,s.options.developer && (hot=="true" || hot=="1" || hot=="yes" || hot=="on"),s.options.spawner,s.options.developer};
 }
 bool declare(const std::string& id,const std::vector<cfg::Setting>& definitions) {
     if (definitions.empty()) return true;
