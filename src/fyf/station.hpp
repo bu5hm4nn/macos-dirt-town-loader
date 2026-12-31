@@ -1,5 +1,5 @@
 #pragma once
-// Diagnostic only. The game owns its catalog and all accounting. Never cache
+// The game owns its catalog and all accounting. Never cache
 // a row pointer across calls, or change money, inventory or owner records.
 #include <algorithm>
 #include <cmath>

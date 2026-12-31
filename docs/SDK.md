@@ -80,6 +80,7 @@ Check `ml->version >= 4`, `ml->luau` and the result of each `ml->LuauFunction(..
 - **Optional:** `include/dtm_fleet.h` offers read-only vehicle and terrain queries with the Mac backend. Check each function pointer. These extensions are absent on the standard Windows loaders.
 - **Native timing:** include `dtm_stats.h`, bind once with `auto read = DTMBindStatsV1();` and use `DTMStatsV1 s{}; if (read && read(&s)) { /* s.fps, s.tick_rate */ }`. A zero reading means insufficient or stale data. These are loader callback timings, not GPU counters. The extension leaves the Windows table unchanged.
 - **Shared calls:** Prefer ordinary subscriptions. The only `HookCall` targets supported on the pinned Mac build are the two declared render calls in `dtm_render.h`. Native argument types differ from Windows. Do not mix ABIs or omit the saved original.
-- **Unavailable in the bundled game host:** arbitrary `HookCall`, direct Windows addresses, F10, extended Luau, multiplayer authority and autonomous controls. Do not equate `engine=1` with complete runtime parity.
+- **F10:** The runtime includes on-foot order, return and relocation actions. This does not add direct machine mutation functions to MLApi v5.
+- **Unavailable in the bundled game host:** arbitrary `HookCall`, direct Windows addresses, permanent Remove, seated orders, extended game Luau, multiplayer authority and autonomous controls. Do not equate `engine=1` with complete runtime parity.
 
 See `examples/route_preview/README.md` for a file-based example. Relative paths start at the game directory, not the plugin folder. The SDK and examples are MIT licensed; see the included notices.

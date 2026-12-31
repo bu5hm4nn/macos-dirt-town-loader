@@ -22,6 +22,21 @@ For Apple Silicon and native macOS Steam Dirt Town 0.2.0 (`8bc760ee0dcf`, Steam 
 | `rak_modsettings` | Ctrl+Shift+O (letter O) | Open or close Mod Settings. Select Machine Info, edit a shortcut and click Apply changes. |
 | `telemetry` | Ctrl+Shift+T | Optional panel with FPS, simulation rate, estimated speed, heading, terrain height and a projected marker. |
 
+## F10 Spawner
+
+The Spawner is built into the runtime. No extra plugin is needed. Open a single-player site, get out of your vehicle and press **F10** (Fn+F10 on some keyboards) or **Ctrl+Shift+F**. Use Left/Right for actions, Tab for categories, S for stock models, Up/Down to select and Escape to go back. Workshop models appear first.
+
+| Action | What it does |
+| --- | --- |
+| Bring to me | Order one **new** machine at the quoted in-game price. A delivery within 30 m stays there. Otherwise the game looks for nearby space. If the move fails, check the original delivery spot before ordering again. |
+| At the station | Order one new machine at the forward station. Requires a station. |
+| Send back | Review an owned on-site instance by slot and distance. Returning it to the depot can affect attached equipment. This is not permanent removal. |
+| Relocate | Move an existing machine without ordering or paying. **Clicking a row or pressing Enter moves it immediately**. Pick an idle, unattached machine and clear ground. |
+
+Orders and returns require **Confirm** or **Y** after review. Quotes expire after 15 seconds. Changes can autosave. Back up saves first. The developer-only `SPAWNER / PREVIEW` build cannot order or return machines. `SPAWNER / UNAVAILABLE` indicates an incompatible binding, not a game refusal. The normal runtime logs `integrated F10 + render runtime` and station capabilities in `macloader/macloader.log`.
+
+To disable F10 set `spawner = false` in `mod_configs/mod_loader.ini` and restart. To change the shortcut edit `spawner menu = F10`. The Ctrl+Shift+F alternative applies to the default binding only.
+
 ## Change the mod list
 
 Put native plugins in `mods/<id>/<id>.dylib` alongside `mod.toml`. Run the helper again with **all** desired IDs and replace the old launch line. Example:
@@ -44,4 +59,4 @@ The runtime gives Dirt Town a private copy of `data.pack`; Steam's file is not e
 - **No panel:** check `macloader/macloader.log` for bridge registration and `mods/modloader.log` for `engine=1 tick=1 frame=1`, `machine_info: initialized` and `rak_modsettings: Ready`. Check your saved shortcuts. If a third-party plugin fails, regenerate the line without it.
 - **Undo:** quit the game, restore your previous Steam launch options, then start normally. Do this before moving or deleting the runtime. No game executable replacement is needed.
 
-See `CHANGELOG.md` for the Windows comparison. This candidate adds native timing measurements. The native draw-item, camera and cab bindings activate only for plugins declaring those events. None of the default plugins require them. The Windows `extended luau` option defaults to off. This runtime has no provider for the game's own script environments, so turning it on does not add script functions. The separate developer diagnostics are not in this ZIP. The Apply action and on-disk binding were verified in gameplay. Pause-menu and Escape behavior may differ from Windows. This runtime does not provide vehicle control, F10, extended Luau, multiplayer support or Windows binary compatibility. See the [project](https://github.com/bu5hm4nn/macos-dirt-town-loader) for the full capability table. Revision and licenses are included with the archive.
+See `CHANGELOG.md` for the Windows comparison. This candidate adds native timing measurements. The native draw-item, camera and cab bindings activate only for plugins declaring those events. None of the default plugins require them. The Windows `extended luau` option defaults to off. This runtime has no provider for the game's own script environments, so turning it on does not add script functions. The separate developer diagnostics are not in this ZIP. The Apply action and on-disk binding were verified in gameplay. Pause-menu and Escape behavior may differ from Windows. This runtime does not provide permanent Remove, seated ordering, driving controls, extended game Luau, multiplayer support or Windows binary compatibility. See the [project](https://github.com/bu5hm4nn/macos-dirt-town-loader) for the full capability table. Revision and licenses are included with the archive.

@@ -197,6 +197,18 @@ static void panelTest() {
     frame(123); step(); assert(panel.shopping && panel.shop.action==station::Action::bring);
     station::source=stationFixture();
     unsigned before=orders;
+    // The exact dozer path from the preview report, now with orders enabled.
+    frame(36); step(); frame(0);
+    assert(panel.shop.action==station::Action::bring && panel.shop.quote.id=="dozer");
+    panel.shop.reviewed-=1;
+    assert(panel.shop.canConfirm(now()) && orders==before);
+    frame(16); step();
+    assert(orders==before+1 && receipt.nearby && !panel.open);
+    auto movesBefore=nearbyMoves;
+    step(); assert(nearbyMoves==movesBefore && receipt.slot==-1);
+    puts("PASS: integrated dozer quote requires explicit confirmation and cannot move an occupied slot");
+    before=orders;
+    frame(109); step(); frame(1); step();
     frame(124); step(); frame(36); step(); frame(36); frame(16); step();
     assert(panel.shop.reviewing() && orders==before);
     panel.shop.reviewed-=1; frame(16); step(); step();
@@ -353,8 +365,10 @@ int main() {
     placement::flush(ml_site_now,[]{
         using namespace placement;
         auto check=[](bool fresh,bool near,const char* id){
-            receipt={1,4,200,id,current.generation-1,near,fresh}; observeOrder();
+            receipt={1,4,200,id,current.generation-1,near,fresh,1}; observeOrder();
         };
+        receipt={1,4,200,"demo",current.generation-1,true,true,2}; observeOrder();
+        assert(!nearbyMoves);
         check(false,true,"demo"); check(true,false,"demo"); check(true,true,"wrong");
         owner=false; check(true,true,"demo"); owner=true; clear=false; check(true,true,"demo");
         assert(!nearbyMoves); clear=true; check(true,true,"demo"); assert(nearbyMoves==1);

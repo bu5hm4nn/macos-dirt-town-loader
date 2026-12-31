@@ -17,7 +17,7 @@
 #ifdef DTM_RENDER_BINDINGS
 #include "../../bindings/macos/render.hpp"
 #endif
-#ifdef DTM_PLACEMENT_TEST
+#ifdef DTM_SPAWNER
 #include "placement-menu.hpp"
 #include "../../bindings/macos/station-native.hpp"
 #endif
@@ -76,24 +76,16 @@ void dispatch(uintptr_t site, bool frame) {
         sink->frame(site);
 #ifdef DTM_WATER_MENU
         probe::drawWater();
-#elif defined(DTM_PLACEMENT_TEST)
+#elif defined(DTM_SPAWNER)
         placement::drawPanel(imgui);
 #endif
         std::lock_guard lock(mouseLock);
         if (!mouseUsers.empty()) ml_free_mouse();
     } else if (site) {
         sink->tick(site);
-#ifdef DTM_PLACEMENT_TEST
-        // Read the catalog once for the diagnostic, not prices or orders.
-        static bool catalogSeen=false;
-        if (!catalogSeen && station::source.catalog && !session(nullptr)) {
-            catalogSeen=true;
-            const auto items=station::catalog(station::source);
-            unsigned vehicles=0, trailers=0;
-            for (auto& row:items) { vehicles+=row.kind==0x100; trailers+=row.kind==0x102; }
-            ml_log("DTM station: preview rows=%zu vehicles=%u trailers=%u",items.size(),vehicles,trailers);
-        }
-        if (sink->flushWorld) placement::flush(site,[]{ placement::menuStep(sink->flushWorld); });
+#ifdef DTM_SPAWNER
+        if (sink->flushWorld && (placement::panel.open || placement::pending.slot || placement::receipt.slot>=0))
+            placement::flush(site,[]{ placement::menuStep(sink->flushWorld); });
 #endif
 #ifdef DTM_LUAU_PROBE
         auto m = ml_controlled(site);
@@ -282,10 +274,15 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
         a.fleet = fleetApi();
 #ifdef DTM_LUAU_PROBE
         a.world = probe::provider();
-#elif defined(DTM_PLACEMENT_TEST)
+#elif defined(DTM_SPAWNER)
         if (const auto* list=std::getenv("DTM_SPAWNER_TRAILERS")) station::configureTrailers(list);
         unsetenv("DTM_SPAWNER_TRAILERS");
         station::source=station::resolve();
+#if defined(DTM_STATION_ORDERS) && defined(DTM_RENDER_BINDINGS)
+        ml_log("DTM: integrated F10 + render runtime");
+#else
+        ml_log("DTM: F10 preview; orders and returns disabled");
+#endif
         a.world = placement::provider();
 #endif
         a.start = attach;
@@ -305,9 +302,11 @@ extern "C" __attribute__((visibility("default"))) void ml_mod_switched(int on) {
     render::active = enabled && sink->size >= sizeof *sink && sink->sharedHead;
 #endif
     lastStep = 0;
-#ifdef DTM_PLACEMENT_TEST
+#ifdef DTM_SPAWNER
     placement::panel={};
     placement::pending={};
+    placement::receipt={};
+    placement::permit={};
 #endif
     std::lock_guard lock(mouseLock);
     mouseUsers.clear();

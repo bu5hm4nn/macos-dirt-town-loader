@@ -6,6 +6,11 @@
 -    if (g_light) g_catalog.Refresh(site, Log, ImGui::GetFrameCount() != lastSheetFrame + 1);
 -    lastSheetFrame = ImGui::GetFrameCount();
 +void Sheet(bool site) {
+@@ -509,3 +506,3 @@
+     ImGui::Dummy(ImVec2(0, 4 * k));
+-    { Font f(fBlack, kTitle); ImGui::TextUnformatted("SPAWNER"); }
++    { Font f(fBlack, kTitle); ImGui::TextUnformatted(SheetTitle()); }
+     {
 @@ -530,9 +527,8 @@
 -        static ULONGLONG at = 0; static std::uintptr_t of = 0; static char line[80] = "";
 -        if (site && (of != site || GetTickCount64() - at > 500)) {   // the game's count walks every machine: twice a second

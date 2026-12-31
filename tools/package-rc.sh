@@ -27,6 +27,8 @@ mkdir -p "$runtime"/{source-host,macloader/mods/dtm_bridge,mods,licenses,mod_con
 cp build/dtm-source build/libdtm.dylib tools/steam-options.sh "$runtime/"
 cp build/source-host/{LICENSE,IMGUI-LICENSE.txt,libdtmodloader.dylib} "$runtime/source-host/"
 cp build/macloader/mods/dtm_bridge/dtm_bridge.dylib "$runtime/macloader/mods/dtm_bridge/"
+bash tests/check-runtime.sh "$runtime/macloader/mods/dtm_bridge/dtm_bridge.dylib"
+cp config/mod_loader.ini "$runtime/mod_configs/"
 for mod in machine_info telemetry rak_modsettings; do
     cp -R "build/mods/$mod" "$runtime/mods/"
 done

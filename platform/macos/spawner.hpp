@@ -1,5 +1,5 @@
 #pragma once
-// Included only by the diagnostic and its ImGui fixture. The original Sheet
+// Shared by the source runtime, preview build and ImGui fixture. The original Sheet
 // sees copied catalog strings and numbers, never a borrowed site or machine.
 #include "../../upstream/DirtTownModLoader/src/kit_catalog.h"
 #include "../../src/fyf/station-panel.hpp"
@@ -24,6 +24,13 @@ struct SheetView {
     uint64_t g_noteAt=GetTickCount64();
     struct {std::vector<Row> items;} g_catalog;
 
+    const char* SheetTitle() const {
+#ifdef DTM_STATION_ORDERS
+        return station::source.order ? "SPAWNER" : "SPAWNER / UNAVAILABLE";
+#else
+        return "SPAWNER / PREVIEW";
+#endif
+    }
     bool instances() const { return !panel.shopping || page.returning(); }
     const char* ChildID() const {
         // Independent scroll positions without replacing the outer sheet.

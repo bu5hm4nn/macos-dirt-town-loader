@@ -12,7 +12,7 @@ namespace placement {
 struct Row { uint64_t slot; std::string model; double distance=NAN; std::string title{},catalogID{}; };
 struct Panel {
     bool open=false, refresh=false, requested=false, scroll=false;
-    unsigned selected=0;
+    unsigned selected=0,epoch=0;
     uint64_t generation=0;
     double seen=0, clicked=0, nextDistance=0;
     std::vector<Row> rows;
@@ -79,6 +79,11 @@ inline void menuStep(void (*flushWorld)()) {
     panel.shop.sampleLimit(time);
     if (!submit && (panel.refresh || time>=panel.nextDistance)) {
         panel.nextDistance=time+.5;
+        unsigned epoch=0;
+        if (!playing(&epoch) || (panel.epoch && panel.epoch!=epoch)) {
+            panel.input(109,time); flushWorld(); return;
+        }
+        panel.epoch=epoch;
         double origin[3]{}; ml_pose(current.walker(),origin);
         std::vector<Row> fresh;
         unsigned selected=0;
@@ -112,10 +117,10 @@ inline void menuStep(void (*flushWorld)()) {
         auto name=w->name(row.slot);
         auto request=reinterpret_cast<decltype(&DTMWorldRequest)>(dlsym(RTLD_DEFAULT,"DTMWorldRequest"));
         const auto* entry=current.vehicle(row.slot);
-        if (time-panel.clicked>.4 || current.generation!=panel.generation+1 || !name || row.model!=name ||
+        unsigned epoch=0;
+        if (!playing(&epoch) || epoch!=panel.epoch || time-panel.clicked>.4 || current.generation!=panel.generation+1 || !name || row.model!=name ||
             (!row.catalogID.empty() && (!entry || row.catalogID!=entry->id)))
             panel.report("Selection expired or machine changed. Reopen the menu.");
-        else if (!playing()) panel.report("Cannot confirm single-player gameplay.");
         else {
             message=nullptr;
             w->menuOpen(1);

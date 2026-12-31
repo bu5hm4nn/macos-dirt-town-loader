@@ -1,6 +1,6 @@
 #pragma once
-// Opt-in experiment. Station orders require a separate build and confirmation.
-// No removals or multiplayer. Never call the host with plugin-supplied pointers.
+// Station orders and depot returns require in-game confirmation. No permanent
+// removals or multiplayer. Never call the host with plugin-supplied pointers.
 #include "gameplay.hpp"
 #include "placement-search.hpp"
 #include "services.hpp"
@@ -184,6 +184,7 @@ struct OrderReadback {
     std::string id;
     uint64_t generation=0;
     bool nearby=false,newSlot=false;
+    unsigned epoch=0;
 };
 inline bool ownedRow(int slot,const std::string& id) {
     auto& source=station::source;
@@ -234,7 +235,9 @@ inline thread_local OrderReadback receipt;
 inline void observeOrder() {
     if (receipt.slot == -1) return;
     auto sample=receipt; receipt={};
-    if (current.generation!=sample.generation+1 || !current.local() || !station::source.count || !playing()) {
+    unsigned epoch=0;
+    if (current.generation!=sample.generation+1 || !current.local() || !station::source.count ||
+        !playing(&epoch) || !epoch || epoch!=sample.epoch) {
         ml_log("DTM station: delivery readback unavailable"); return;
     }
     auto m=current.at(uint64_t(sample.slot)+1);
@@ -281,13 +284,15 @@ inline int deliver(const char* model) {
     if (permit.action==station::Action::station && !hasStation()) {
         orderStatus="No forward station. Use Bring to me."; return 0;
     }
+    unsigned epoch=0;
+    if (!playing(&epoch) || !epoch) return 0;
     size_t count=0; auto list=ml_machines(current.site,&count);
     if (!list || count>4096) return 0;
     std::vector<bool> occupied(count);
     for (size_t i=0;i<count;++i) occupied[i]=list[i]!=0;
     delivered=permit.deliver(station::source,current.site,current.generation,model,orderStatus);
     if (delivered>=0) receipt={delivered,permit.expected.vehicles,permit.expected.price,permit.expected.id,
-        current.generation,permit.action==station::Action::bring,size_t(delivered)>=count || !occupied[delivered]};
+        current.generation,permit.action==station::Action::bring,size_t(delivered)>=count || !occupied[delivered],epoch};
     ml_log("DTM station: order %s result=%d",model,delivered);
     return delivered>=0;
 }

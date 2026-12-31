@@ -5,7 +5,9 @@ FYF_SOURCE ?= ../follow-your-feet-macloader
 package-rc:
 	bash tools/package-rc.sh "$(abspath $(FYF_SOURCE))"
 
-macloader-source: all macloader-bridge $(CATALOG_PORT)
+# The source build owns the runtime bridge. Offline tests compile a separate
+# minimal bridge so `make test` can never replace an installed F10 build.
+macloader-source: all $(CATALOG_PORT) $(RENDER_PORT)
 	bash tools/build-source-host.sh "$(FYF_SOURCE)"
 
 check-macloader-source:
@@ -14,7 +16,7 @@ FYF_HEADERS := include/adapter.h include/world.h $(HEADERS) src/fyf/services.hpp
 FYF_FLAGS := $(FLAGS) -dynamiclib -fvisibility=hidden -undefined dynamic_lookup
 FYF_TEST := build/fyf-tests
 .PHONY: macloader-bridge fyf-tests machine-info verify-macloader
-macloader-bridge: build/dtm build/libdtm.dylib build/$(FYF_BRIDGE) machine-info
+macloader-bridge: macloader-source
 
 INFO := build/mods/machine_info
 machine-info: $(INFO)/machine_info.dylib $(INFO)/mod.toml
@@ -28,10 +30,10 @@ $(INFO)/mod.toml: examples/machine_info/mod.toml
 	mkdir -p $(@D)
 	cp $< $@
 
-verify-macloader: build/$(FYF_BRIDGE)
+verify-macloader: build/basic/$(FYF_BRIDGE)
 	sh tests/check-host.sh "$(HOST_DYLIB)" "$<"
 
-build/$(FYF_BRIDGE): src/fyf/bridge.cpp bindings/macos/render.hpp include/dtm_render.h $(FYF_HEADERS) $(RENDER_PORT)
+build/basic/$(FYF_BRIDGE): src/fyf/bridge.cpp bindings/macos/render.hpp include/dtm_render.h $(FYF_HEADERS) $(RENDER_PORT)
 	mkdir -p $(@D)
 	$(CXX) $(FYF_FLAGS) -DDTM_RENDER_BINDINGS $< $(RENDER_PORT) -o $@.tmp
 	mv -f $@.tmp $@
@@ -69,5 +71,5 @@ placement-test station-orders: macloader-source build/placement-check
 	./build/placement-check
 	FYF_REPO="$(FYF_SOURCE)" bash tools/placement-test.sh $(if $(filter station-orders,$@),orders,preview)
 
-fyf-tests: macloader-bridge test-veilednet build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
+fyf-tests: build/basic/$(FYF_BRIDGE) machine-info build/libdtm.dylib test-veilednet build/community/machine_info.dylib $(FYF_TEST)/dtm $(FYF_TEST)/$(FYF_BRIDGE) $(FYF_TEST)/host.dylib $(FYF_TEST)/hello.dylib
 	cp build/libdtm.dylib $(FYF_TEST)/

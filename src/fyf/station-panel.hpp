@@ -145,7 +145,8 @@ struct StationPage {
                 quote=station::quote(station::source,current.site,row.id);
                 if (quote.reason.empty() && enabled() && action==station::Action::station && !hasStation())
                     quote.reason="No confirmed forward station. Use Bring to me.";
-                if (quote.reason.empty() && enabled() && action==station::Action::bring && !station::source.nearby)
+                if (quote.reason.empty() && enabled() && action==station::Action::bring &&
+                    (!station::source.nearby || !station::source.owned || !station::source.rowOf))
                     quote.reason="Nearby placement unavailable on this build.";
             }
             if (!reviewing()) {status=quote.reason;return false;}
@@ -199,7 +200,12 @@ struct StationPage {
                         if (Button(returning()?"Confirm return  [Y]":"Confirm order  [Y]",{240*scale,0},true)) input(16,time);
                     } else if (time-reviewed>15) ImGui::TextUnformatted("Quote expired. Go back and review again.");
                 } else {
-                    Font f(fLabel,16); ImGui::TextUnformatted("Preview only. No order will be placed.");
+                    Font f(fLabel,16);
+#ifdef DTM_STATION_ORDERS
+                    ImGui::TextUnformatted("Station service unavailable for this build.");
+#else
+                    ImGui::TextUnformatted("Preview build. Use the normal runtime to order.");
+#endif
                 }
             }
             if (Button("Back  [Esc]",{150*scale,0},false)) input(53,time);
