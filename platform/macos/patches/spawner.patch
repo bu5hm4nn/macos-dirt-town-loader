@@ -35,19 +35,32 @@
 +            tips[3] = "Move an existing machine without ordering another";
          }
          float gap = 5 * k, total = 0;
-@@ -589,3 +585,4 @@
+@@ -589,8 +585,9 @@
      // the list
-+    if (g_deliver != int(page.action) || g_tab != page.group) { ImGui::End(); return; }
++    if (g_deliver != panel.tab() || g_tab != page.group || !g_spawnerOpen) { ImGui::End(); return; }
      float footer = 2 * ImGui::GetTextLineHeightWithSpacing() + 34 * k;
      ImGui::Dummy(ImVec2(0, 2 * k));
-@@ -594,3 +591,3 @@
+-    ImGui::BeginChild("##rows", ImVec2(0, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
++    ImGui::BeginChild(ChildID(), ImVec2(0, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+-    {
++    if (!DrawReview()) {
          ImDrawList* cl = ImGui::GetWindowDrawList();
 -        auto inTab = [](const Row& r) { return OnSpawnerTab(r, g_tab, g_catalog.items, g_deliver>=2); };
-+        auto inTab = [this](const Row& r) { return OnSpawnerTab(r, g_tab, g_catalog.items, g_deliver>=2); };
++        auto inTab = [this](const Row& r) { return instances() || OnSpawnerTab(r, g_tab, g_catalog.items, g_deliver>=2); };
          int mods = 0, stock = 0;
+@@ -600,5 +597,8 @@
+-            if (pass == 0) {
++            if (instances()) {
++                if (pass) break;
++                Sub(g_deliver == 3 ? "On site" : "Your machines");
++            } else if (pass == 0) {
+                 Sub("From mods");
+                 if (!mods) Dim(g_tab == 0 ? "No mod adds a machine." : g_tab == 1 ? "No mod adds an attachment." : "No mod adds a trailer.");
+             } else {
+                 ImGui::Dummy(ImVec2(0, 6 * k));
 @@ -615,3 +612,4 @@
 -                const char* btn = g_deliver == 2 ? "Send back" : g_deliver == 3 ? "Remove" : "Spawn"; float bw = ButtonW(btn, kCaps * 0.88f), bh = std::floor(24 * k);
-+                const char* btn = "Review"; float bw = ButtonW(btn, kCaps * 0.88f), bh = std::floor(24 * k);
++                const char* btn = g_deliver == 3 ? "Move" : "Review"; float bw = ButtonW(btn, kCaps * 0.88f), bh = std::floor(24 * k);
 +                bool rowClick = DrawSelection(r, p, full, rh, bw);
                  float right = p.x + full - bw;
                  {

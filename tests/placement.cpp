@@ -79,7 +79,13 @@ static void panelTest() {
         if (queuedOrder) {queuedOrder=false; assert(provider()->deliver("dozer"));}
         if (queuedReturn) {auto id=queuedReturn; queuedReturn=0; assert(provider()->sendBack(id));}
     });});};
-    auto relocate=[&]{frame(109); frame(123); step();};
+    auto checkSheet=[] {
+        auto* sheet=ImGui::FindWindowByName("##dtspawner");
+        assert(sheet && sheet->Active && sheet->Pos.x==900 && sheet->Pos.y==70);
+        assert(sheet->Size.x==500 && sheet->Size.y==640);
+        assert(!ImGui::FindWindowByName("##dtm_machine_sheet"));
+    };
+    auto relocate=[&]{frame(109); frame(123); checkSheet(); step();};
     relocate(); assert(frame(0)>0 && panel.rows.size()==1 && panel.open && freed==3);
     panel.rows.push_back({2,"hauler"});
     frame(125); assert(panel.selected==1); frame(126); assert(panel.selected==0);
@@ -96,16 +102,20 @@ static void panelTest() {
     panel.rows.insert(panel.rows.begin(),Row{2,"hauler"});
     frame(0); frame(0);
     ImGuiWindow* child=nullptr;
-    for (auto window:ctx->Windows) if (window->Active && strstr(window->Name,"##machines")) child=window;
+    for (auto window:ctx->Windows) if (window->Active && strstr(window->Name,"##rows")) child=window;
     assert(child);
     auto region=child->InnerRect;
-    io.AddMousePosEvent(region.Min.x+region.GetWidth()*.32f,region.Min.y+region.GetHeight()*.75f);
-    frame(0); assert(!panel.requested && panel.selected==0);
+    const auto secondID=ImHashStr("##review",0,child->GetID(static_cast<const void*>(&panel.rows[1])));
+    for (float y=region.Min.y+3; y<region.Max.y && ctx->HoveredId!=secondID; y+=6) {
+        io.AddMousePosEvent(region.Min.x+region.GetWidth()*.32f,y); frame(0);
+    }
+    assert(ctx->HoveredId==secondID && !panel.requested && panel.selected==0);
+    const auto click=io.MousePos;
     io.AddMouseButtonEvent(0,true); frame(0); assert(!panel.requested);
     io.AddMousePosEvent(5,5); frame(0);
     io.AddMouseButtonEvent(0,false); frame(0);
     assert(!panel.requested && panel.selected==0 && submissions==2);
-    io.AddMousePosEvent(region.Min.x+region.GetWidth()*.32f,region.Min.y+region.GetHeight()*.75f);
+    io.AddMousePosEvent(click.x,click.y);
     frame(0); io.AddMouseButtonEvent(0,true); frame(0); assert(!panel.requested);
     io.AddMouseButtonEvent(0,false); frame(0);
     assert(panel.selected==1 && panel.requested && submissions==2);
@@ -139,6 +149,7 @@ static void panelTest() {
     io.AddMouseButtonEvent(0,true); frame(0); step(); assert(!panel.shop.reviewing());
     io.AddMouseButtonEvent(0,false); frame(0); step();
     assert(panel.shop.quote.id=="jk_k8" && orders==oldOrders);
+    frame(0); checkSheet();
     frame(53); step(); assert(!panel.shop.reviewing());
     frame(1); step(); assert(panel.shop.rows.size()==2 && panel.shop.rows.back().id=="dozer");
     station::source.stockCount=4096;
@@ -164,6 +175,7 @@ static void panelTest() {
     assert(!panel.open && orders==before+1 && !queuedOrder);
     frame(109); step(); frame(124); step(); frame(124); step();
     assert(panel.shop.returning() && panel.shop.rows.size()==1 && panel.shop.rows.front().id=="dozer");
+    frame(0); checkSheet();
     frame(36); step();
     assert(panel.shop.slot==2 && !returns);
     panel.shop.reviewed-=1; owner=false; frame(16); step(); assert(!returns);

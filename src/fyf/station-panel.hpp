@@ -16,7 +16,18 @@ struct StationPage {
     std::vector<Listing> rows;
     std::vector<station::Quote> snapshot;
     int vehicles=-1;
-    double fee=NAN,refreshAt=0;
+    double fee=NAN,refreshAt=0,limitAt=0;
+    void sampleLimit(double time) {
+        if (time<limitAt) return;
+        limitAt=time+.5;
+        const auto& src=station::source;
+        if (!src.count || !src.fee || !current.walker() || !playing()) return;
+        vehicles=src.count(current.site); fee=NAN;
+        auto all=snapshot.empty()?station::catalog(src):std::vector<station::Quote>{};
+        for (const auto& row:snapshot.empty()?all:snapshot) if (row.kind==0x100 && !row.mod) {
+            fee=src.fee(current.site,row.id); break;
+        }
+    }
     station::Quote quote;
     std::string status,instance;
     unsigned selected=0,epoch=0;
@@ -113,16 +124,7 @@ struct StationPage {
         }
         // The upstream sheet asks for these figures every 500 ms. Sample
         // inside the site callback, never in the render pass.
-        if (loaded && !returning() && !reviewing() && current.walker() && time>=refreshAt) {
-            refreshAt=time+.5;
-            const auto& src=station::source;
-            if (src.count && src.fee) {
-                vehicles=src.count(current.site); fee=NAN;
-                for (auto& row:snapshot) if (row.kind==0x100 && !row.mod) {
-                    fee=src.fee(current.site,row.id); break;
-                }
-            }
-        }
+        if (loaded && !reviewing()) sampleLimit(time);
         if (todo==Intent::none) return false;
         unsigned liveEpoch=0;
         if (!fresh || selected>=rows.size() || !current.walker() || !playing(&liveEpoch) || liveEpoch!=epoch) {
@@ -175,7 +177,7 @@ struct StationPage {
         status=orderStatus.empty()?"Not confirmed. Check the station before retrying.":orderStatus;
         return false;
     }
-    void draw(float scale,double time) {
+    void drawReview(float scale,double time) {
         using namespace paper;
         if (reviewing()) {
             { Font f(fBold,19); ImGui::TextWrapped("%s",quote.title.c_str()); }
@@ -201,44 +203,7 @@ struct StationPage {
                 }
             }
             if (Button("Back  [Esc]",{150*scale,0},false)) input(53,time);
-            return;
         }
-        if (!returning()) return; // the upstream sheet owns the order lists
-        const char* labels[]={"Machines","Attachments","Trailers"};
-        int tab=ButtonRow(labels,group,4200,13);
-        if (tab>=0) category(tab);
-        { Font f(fLabel,15); ImGui::TextUnformatted("Select an owned machine on this site to review its return."); }
-        if (!status.empty()) { Font f(fBold,15); ImGui::TextWrapped("%s",status.c_str()); }
-        if (rows.empty()) return;
-        if (ImGui::BeginChild("##catalog",{0,260*scale},0,ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoBackground)) {
-            for (unsigned i=0;i<rows.size();++i) {
-                const auto& row=rows[i];
-                ImGui::PushID(row.slot);
-                auto pos=ImGui::GetCursorScreenPos();
-                float width=ImGui::GetContentRegionAvail().x;
-                if (ImGui::InvisibleButton("##quote",{width,39*scale}) && intent==Intent::none) {selected=i;input(36,time);}
-                if (selected==i && scroll) ImGui::SetScrollHereY(.5f);
-                auto* d=ImGui::GetWindowDrawList();
-                bool hover=ImGui::IsItemHovered();
-                if (hover) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                d->AddRectFilled(pos,{pos.x+width,pos.y+39*scale},i==selected?kInk:Col(kInk,hover?.18f:.055f));
-                auto color=i==selected?kPaperTop:kInk;
-                {
-                    char number[16],distance[32]="-- m";
-                    snprintf(number,sizeof number,"#%02d",row.slot+1);
-                    if (std::isfinite(row.distance)) snprintf(distance,sizeof distance,"%.0f m",row.distance);
-                    Font f(fMonoBold,14);
-                    d->AddText({pos.x+10*scale,pos.y+11*scale},color,number);
-                    d->AddText({pos.x+width-10*scale-ImGui::CalcTextSize(distance).x,pos.y+11*scale},color,distance);
-                }
-                { Font f(fBold,16); d->PushClipRect(pos,{pos.x+width-80*scale,pos.y+39*scale},true);
-                  d->AddText({pos.x+67*scale,pos.y+10*scale},color,row.title.c_str());d->PopClipRect(); }
-                ImGui::PopID();
-            }
-            scroll=false;
-        }
-        ImGui::EndChild();
-        { Font f(fMonoBold,14); ImGui::TextUnformatted("UP/DOWN  Select    TAB  Category    ENTER  Review"); }
     }
 };
 }
