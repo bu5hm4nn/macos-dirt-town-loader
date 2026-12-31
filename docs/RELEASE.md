@@ -2,10 +2,14 @@
 
 For Apple Silicon and native macOS Steam Dirt Town 0.2.0 (`8bc760ee0dcf`, Steam 27535554). Single-player developer preview. No compiler, Python, CrossOver, Windows DLLs or separate host installation required. The Windows loader version is the SDK target, not a feature-parity claim.
 
+## Upgrade from 4.1.7-rc.2
+
+Install beside your existing runtime. Keep its folder, the previous Steam launch line and a save backup. Copy your third-party `mods/<id>/` folders and per-mod INIs into the new installation. Keep the new bundled examples, `mod_loader.ini`, `macloader/` and `source-host/` together. Recreate your launch line with all desired IDs. MLApi stays at v5; try existing native plugins before rebuilding. If F10 conflicts with a mod, remap or disable the Spawner below. To roll back, quit and restore the old launch line. Rolling back the loader does not undo autosaves.
+
 ## Install
 
 1. Close Dirt Town and back up your saves. Download the **arm64 ZIP**, not the SDK or GitHub’s source archive. To verify it, download the matching `.sha256` beside it and run `shasum -a 256 -c DirtTown-macOS-4.1.8-rc.1-arm64.zip.sha256` from that folder.
-2. Extract the ZIP to a permanent, writable folder. Keep its contents together. If upgrading, copy your old `mod_configs/` files before launching. The binaries are locally signed, not notarized. If macOS blocks them, use the [source build](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/SETUP.md) instead of disabling security protections.
+2. Extract the ZIP to a permanent, writable folder. Keep its contents together. The binaries are locally signed, not notarized. If macOS blocks them, use the [source build](https://github.com/bu5hm4nn/macos-dirt-town-loader/blob/main/SETUP.md) instead of disabling security protections.
 3. Open Terminal. Type `cd `, drag the extracted **folder** into Terminal and press Return. Run:
 
    ```sh
@@ -51,7 +55,7 @@ Only selected IDs load. Include dependencies explicitly. Do not place plugins in
 
 Use a trusted, unpacked folder such as `mods/terrain_test/override/props.toml`. The path inside `override/` is relative to the game data, **not** to the Steam folder. No dylib or manifest is required for this layout. Include `terrain_test` with your other IDs in `bash steam-options.sh terrain_test machine_info`. Preflight prints the number of selected override paths. Changes require a restart.
 
-The runtime gives Dirt Town a private copy of `data.pack`; Steam's file is not edited. Check `macloader/macloader.log` for `data overrides on`. A normal exit removes the launch's temporary copy. Omit the ID and restart to remove its effects on game data. This does **not** reverse save changes. Back up saves before testing. ZIP discovery, automatic Workshop installation and manifest edits to individual game fields are not supported.
+The runtime gives Dirt Town a private copy of `data.pack`; Steam's file is not edited. Check `macloader/macloader.log` for `data overrides on`. A normal exit removes the launch's temporary copy. Omit the ID and restart to remove its effects on game data. This does **not** reverse save changes. Back up saves before testing. Selected `[[site_edit]]` manifests can replace, delete or append text in the private copy. Check `macloader/macloader.log` for edited or skipped paths. ZIP discovery and automatic Workshop installation are not supported.
 
 ## Troubleshooting and removal
 

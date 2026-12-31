@@ -38,7 +38,7 @@ git -C "$repo" archive "$revision" src include third_party/imgui LICENSE | tar -
         "${cxx[@]}" -DNDEBUG -fvisibility=hidden -c "$f" -o "obj/${f##*/}.o"
     done
     "${cxx[@]}" -c "$project/src/fyf/font_catalog.cpp" -o obj/font_catalog.o
-    "${cxx[@]}" -fobjc-arc -fvisibility=hidden -c "$project/src/fyf/overrides.mm" -o obj/overrides.o
+    "${cxx[@]}" -I"$project/build/veilednet" -fobjc-arc -fvisibility=hidden -c "$project/src/fyf/overrides.mm" -o obj/overrides.o
     "${cxx[@]}" -dynamiclib -o libdtmodloader.dylib obj/*.o -lobjc -lz \
         -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework ImageIO
     codesign --force --sign - libdtmodloader.dylib

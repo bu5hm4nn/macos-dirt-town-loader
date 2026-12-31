@@ -52,21 +52,34 @@ void ImGui::GetAllocatorFunctions(void* (**alloc)(size_t,void*),void (**release)
 }
 // Exercise the real staging boundary, substituting only the pack builder.
 extern "C" int dtm_build_pack(const char*,const char*,const char*,char*,size_t);
+extern "C" void* ml_pack_read(const char* rel,size_t* n) {
+    if (strcmp(rel,"machines/demo.toml")) return nullptr;
+    auto* data=strdup("mass=42\nold\nrepeat repeat\n");
+    *n=strlen(data);
+    return data;
+}
 extern "C" int ml_build_pack(const char*,const char* mods,const char* cache,char* out,size_t size) {
     namespace fs=std::filesystem;
-    if (fs::path(mods).filename()=="mods") return 0;
+    if (fs::path(mods).filename()=="mods" || fs::path(mods).filename()=="empty") return 0;
     const auto data=fs::path(mods)/"selected/override";
     unsigned count=0;
     for (const auto& file:fs::recursive_directory_iterator(mods)) if (file.is_regular_file()) ++count;
-    assert(count==2);
+    bool editing=getenv("DTM_EDIT_LABELS")!=nullptr;
+    assert(count==(editing?3u:2u));
     std::string first,second;
     std::ifstream(data/"lang/sample.toml")>>first;
     std::ifstream(data/"props.toml")>>second;
-    assert(first=="winner" && second=="base");
+    assert(first==(editing?"edited":"winner") && second=="base");
+    if (editing) {
+        std::ifstream f(data/"machines/demo.toml");
+        std::string text((std::istreambuf_iterator<char>(f)),{});
+        assert(text=="mass=44\nrepeat repeat\n\nextra\n");
+        assert(!strcmp(getenv("DTM_EDIT_LABELS"),"demo\teditor\tDemo 44\n"));
+    }
     fs::create_directory(cache);
     snprintf(out,size,"%s/data.pack",cache);
     std::ofstream(out)<<"fixture";
-    return 2;
+    return int(count);
 }
 __attribute__((constructor)) static void launch() {
     assert(getenv("ML_ROOT"));

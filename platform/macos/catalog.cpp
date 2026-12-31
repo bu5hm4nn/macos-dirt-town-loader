@@ -8,12 +8,15 @@ namespace {
 struct View { const station::Entry* rows; uint32_t count,stock; };
 thread_local View view{};
 std::vector<kit::SpawnerTrailer> trailers;
+std::map<std::string,kit::SpawnerReplacement> replacements;
 void quiet(const char*,...) {}
 }
 namespace kit {
 const std::vector<SpawnerTrailer>& SpawnerTrailers() { return trailers; }
-// No staging replacement provider on the pinned public game.
-const SpawnerReplacement* FindSpawnerReplacement(const char*) { return nullptr; }
+const SpawnerReplacement* FindSpawnerReplacement(const char* id) {
+    auto found=replacements.find(id);
+    return found==replacements.end()?nullptr:&found->second;
+}
 uint32_t bring::Catalog(const uint8_t** rows,uint32_t* stock) {
     *rows=reinterpret_cast<const uint8_t*>(view.rows);
     *stock=view.stock;
@@ -27,6 +30,16 @@ namespace {
 }
 
 namespace station {
+void configureLabels(const std::string& labels) {
+    replacements.clear();
+    for (size_t start=0,end; (end=labels.find('\n',start))!=labels.npos; start=end+1) {
+        auto row=labels.substr(start,end-start);
+        auto a=row.find('\t');
+        if (a==row.npos) continue;
+        auto b=row.find('\t',a+1);
+        if (b!=row.npos) replacements[row.substr(0,a)]={row.substr(b+1),row.substr(a+1,b-a-1)};
+    }
+}
 void configureTrailers(const std::string& list) {
     trailers.clear();
     for (size_t i=0;i<list.size();) {

@@ -43,6 +43,9 @@ patch -s -F 0 -o "$work/manifest.cpp" "$base/src/manifest.cpp" < platform/macos/
     section manifest.cpp 'struct TVal {' '// ================================================================== data.pack' "$work/manifest.cpp"
     section manifest.cpp 'bool Skipped(' 'const SpawnerReplacement* FindSpawnerReplacement(' "$work/manifest.cpp"
 } > "$work/manifest.inc"
+section manifest.cpp 'struct Edit {' 'std::map<fs::path, TDoc> manifests;' > "$work/edit.inc"
+section manifest.cpp '        int ne = 0;' '        // machines from [[catalog]]' > "$work/read-edits.inc"
+section manifest.cpp '    for (auto& e : edits) {' '    for (auto& rel : order) {' > "$work/apply-edits.inc"
 section manifest.cpp '            std::vector<cfg::Setting> st;' '            if (!st.empty()) cfg::Declare(' > "$work/declare-settings.inc"
 {
     section mod_config.cpp 'std::string Trim(' 'const FileDef* Def('
@@ -85,7 +88,7 @@ definition kit_spawner.cpp 'void Sheet(' "$work/kit_spawner.cpp" > "$work/spawne
     section ml_api.cpp 'void Frame(' 'int Cards('
     section ml_api.cpp 'bool DropModule(' 'const char* TakeToast('
 } > "$work/events.inc"
-for f in hotkeys.inc settings.inc spawner-tabs.inc spawner-style.inc spawner-sheet.inc events.inc manifest.inc declare-settings.inc; do
+for f in edit.inc read-edits.inc apply-edits.inc hotkeys.inc settings.inc spawner-tabs.inc spawner-style.inc spawner-sheet.inc events.inc manifest.inc declare-settings.inc; do
     if ! cmp -s "$work/$f" "$out/$f"; then mv "$work/$f" "$out/$f"; fi
 done
 printf 'Verified veilednet %s (unaltered upstream source)\n' "$rev"

@@ -63,7 +63,20 @@ Use `dtm-source --macloader … --windows-manifest` (the runtime helper supplies
 - `mods/<id>/mod.toml` and `mods/<id>/<game path>` for manifest-based data-only folders. Keep non-game assets out of the flat tree. Top-level manifest/readmes, `docs/`, `loader/`, `official/`, `sites/`, hidden entries, binaries and ZIPs are skipped.
 - `mods/<id>/<id>.dylib` and `mod.toml` plus `override/` for combined plugins and data. `needs` resolves game files under `override/` and maps `<id>.dll` to the native binary beside the manifest. No DLL translation or implicit binary discovery.
 
-Paths are lowercased for matching. Dependencies load first, then explicit selection order; later files win with a conflict notice. Missing required files, symlinks, duplicate case-folded names within a mod and unsupported directives fail preflight. Use regular nonempty files, at most 256 MiB each and 512 MiB combined. Limits also apply to directory depth, path lengths, the host's cache index and the launch plan. Data-only packages cannot request events. Reloading code does not rebuild data. Whole-file overrides only: no ZIP loader, site installer or structured edit engine.
+Paths are lowercased for matching. Dependencies load first, then explicit selection order; later files win with a conflict notice. Missing required files, symlinks, duplicate case-folded names within a mod and unsupported directives fail preflight. Use regular nonempty files, at most 256 MiB each and 512 MiB combined. Limits also apply to directory depth, path lengths, the host's cache index and the launch plan. Data-only packages cannot request events. Reloading code does not rebuild data. Unpack folders first; no automatic ZIP loader or site installer.
+
+### Windows text edits
+
+`[[site_edit]]` works in a selected manifest without a plugin or loose file. The path is relative to game data. For example, given a text file `demo.toml` containing `mass = 190`:
+
+```toml
+[[site_edit]]
+file = "demo.toml"
+find = "mass = 190"
+replace = "mass = 180"
+```
+
+The loader applies edits in resolved mod order to the winning loose file, otherwise to the original pack entry. `find` must occur exactly once; omit `replace` to delete the match. `append` adds a block separated by a blank line. Missing files and ambiguous matches are logged and skipped, including any append in the failed row. A successful replacement in `machines/<id>.toml` can set `spawner_display` for an existing stock vehicle. Preflight checks declarations, not the contents of the game pack. Unlike Windows, malformed operations and unsafe paths reject launch. Limits: 256 edits, 64 MiB total text bases, 128 KiB encoded launch plan. Restart to apply changes.
 
 ## Optional Luau services
 

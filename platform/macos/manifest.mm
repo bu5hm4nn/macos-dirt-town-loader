@@ -8,11 +8,34 @@
 #include <cstring>
 #include <stdexcept>
 
+namespace { NSString* stringValue(const std::string&); }
 namespace kit {
+namespace fs=std::filesystem;
 namespace {
 // This slice closes the upstream anonymous namespace before kit::Inspect.
 #include "manifest.inc"
 
+#include "edit.inc"
+namespace mods { static bool GameHasMods() { return true; } }
+static std::filesystem::path P(const std::string& path) { return path; }
+static NSArray* readEdits(const TDoc& doc) {
+    const auto name=GetS(doc.root,"name","mod");
+    std::vector<Edit> edits;
+    auto Log=[](const char* reason,const char*,const char* = nullptr) {
+        throw std::invalid_argument(strstr(reason,"relative") ? "site_edit needs a relative path" : "invalid site_edit");
+    };
+#include "read-edits.inc"
+    NSMutableArray* rows=[NSMutableArray arrayWithCapacity:ne];
+    for (const auto& e:edits) {
+        NSMutableDictionary* row=[@{@"file":stringValue(e.file)} mutableCopy];
+        if (e.hasFind) row[@"find"]=stringValue(e.find);
+        if (e.hasRep) row[@"replace"]=stringValue(e.rep);
+        if (e.hasApp) row[@"append"]=stringValue(e.app);
+        if (!e.spawnerDisplay.empty()) row[@"spawner_display"]=stringValue(e.spawnerDisplay);
+        [rows addObject:row];
+    }
+    return rows;
+}
 static std::vector<cfg::Setting> settings(const TDoc& doc) {
     auto it=doc.arrays.find("setting");
     if (it==doc.arrays.end()) return {};
@@ -79,6 +102,7 @@ NSDictionary* inspect(NSString* input) {
     NSMutableArray* trailers=[NSMutableArray array];
     for (const auto& [table,rows]:doc.arrays) {
         if (table=="setting") { for (const auto& row:rows) checkSetting(row); continue; }
+        if (table=="site_edit") continue;
         require(table=="spawner_trailer","unsupported manifest table");
         for (const auto& row:rows) {
             require(Has(row,"trailer"),"missing trailer id");
@@ -94,7 +118,7 @@ NSDictionary* inspect(NSString* input) {
     NSMutableArray* entries=[NSMutableArray array];
     for (const auto& row:settings(doc))
         [entries addObject:@{@"name":stringValue(row.name),@"default":stringValue(row.def),@"help":stringValue(row.help)}];
-    return @{@"events":events,@"settings":entries,@"trailers":trailers,@"games":strings(manifest.games),
+    return @{@"edits":readEdits(doc),@"events":events,@"settings":entries,@"trailers":trailers,@"games":strings(manifest.games),
              @"requires":strings(manifest.dependencies),@"needs":strings(needs),@"loader":stringValue(manifest.minLoader)};
 }
 }

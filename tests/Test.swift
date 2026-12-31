@@ -204,6 +204,45 @@ try asset("flat/README.md","ignored")
 let selection = dataArgs + ["base","_parked","disabled"]
 let dataResult = try run("fyf-game",mod:"flat",extra:selection,launcher:"fyf-tests/dtm")
 check(dataResult.contains("base: data-only package") && dataResult.contains("flat: data-only package"),dataResult)
+try asset("editor/mod.toml", #"""
+requires = ["flat"]
+[[site_edit]]
+file = "LANG/Sample.toml"
+find = "winner"
+replace = "edited"
+[[site_edit]]
+file = "machines/demo.toml"
+find = "mass=42"
+replace = "mass=43"
+spawner_display = "Demo 44"
+[[site_edit]]
+file = "machines/demo.toml"
+find = "old\n"
+[[site_edit]]
+file = "machines/demo.toml"
+find = "repeat"
+replace = "wrong"
+append = "also wrong"
+[[site_edit]]
+file = "missing.toml"
+append = "ignored"
+"""#)
+try asset("later/mod.toml", #"""
+requires = ["editor"]
+[[site_edit]]
+file = "machines/demo.toml"
+find = "mass=43"
+replace = "mass=44"
+append = "\nextra\n"
+"""#)
+_ = try run("fyf-game",mod:"later",extra:selection+["editor","flat"],launcher:"fyf-tests/dtm")
+let untouched=try String(contentsOf:root.appendingPathComponent("mods/flat/lang/Sample.toml"),encoding:.utf8)
+check(untouched=="winner","site_edit changed the user's file")
+for invalid in ["file='../bad'\nappend='x'", "file='a.toml'\nreplace='x'", "file='a.toml'\nfind=3", "file='/bad'\nappend='x'", "file='a.dylib'\nappend='x'"] {
+    try asset("invalid/mod.toml","[[site_edit]]\n"+invalid)
+    _ = try run("fyf-game",mod:"invalid",extra:dataArgs,expected:2,launcher:"fyf-tests/dtm")
+}
+print("PASS: upstream site_edit on pack and winning loose data, ordering, deletion, append, labels, invalid and ambiguous edits")
 _ = try run("fyf-game",mod:"flat",extra:dataArgs,expected:2,launcher:"fyf-tests/dtm")
 _ = try run("plain",mod:"base",extra:["--windows-manifest"],expected:2)
 try asset("mixed/mod.toml","needs = [\"mixed.dll\", \"lang/sample.toml\"]\nrequires = [\"base\"]")

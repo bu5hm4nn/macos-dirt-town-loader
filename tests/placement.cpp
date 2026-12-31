@@ -270,6 +270,11 @@ static void stationTest() {
     auto s=stationFixture();
     assert(station::catalog(s).size()==4);
     s.stockCount=1;
+    station::configureLabels("dozer\teditor\tEdited dozer\n");
+    auto labeled=station::catalog(s);
+    auto row=std::find_if(labeled.begin(),labeled.end(),[](const auto& x){return x.id=="dozer";});
+    assert(row!=labeled.end() && row->mod && row->title=="Edited dozer");
+    station::configureLabels("");
     station::configureTrailers("jk_k8:box,other:tipper");
     auto sorted=station::catalog(s);
     assert(sorted[0].orderTab==2 && sorted[0].kind==0x100);

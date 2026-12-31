@@ -12,6 +12,7 @@ struct Plugin: Encodable {
     let id: String
     let path: String
     var dataOnly = false
+    var edits = [[String:String]]()
     var trailers = [[String:String]]()
     var events: [String] = []
     var defaults: [String: String] = [:]
@@ -38,8 +39,17 @@ func manifest(_ text: String, id: String, binary: URL, windows: Bool) throws -> 
     guard let events = doc["events"] as? [String], let needs = doc["needs"] as? [String],
           let dependencies = doc["requires"] as? [String], let games = doc["games"] as? [String],
           let version = doc["loader"] as? String, let settings = doc["settings"] as? [[String:String]],
+          let edits = doc["edits"] as? [[String:String]],
           let trailers = doc["trailers"] as? [[String:String]] else { throw LaunchError("\(id): invalid manifest result") }
     var plugin = Plugin(id:id, path:binary.path, trailers:trailers, events:events, requires:dependencies, needs:needs, games:games)
+    for edit in edits {
+        guard windows, let file=edit["file"], file.utf8.count <= 512,
+              file.rangeOfCharacter(from:.controlCharacters) == nil,
+              file.split(separator:"/",omittingEmptySubsequences:false).allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }),
+              !["dll","dylib","exe","so","zip"].contains((file as NSString).pathExtension),
+              edit["find"] != nil || edit["append"] != nil else { throw LaunchError("\(id): invalid site_edit target or operation") }
+    }
+    plugin.edits=edits
     if !version.isEmpty {
         let parts = version.split(separator: ".", omittingEmptySubsequences: false)
         guard (2...3).contains(parts.count), parts.allSatisfy({ UInt($0) != nil }),
@@ -118,7 +128,7 @@ func dataFiles(_ mods: [Plugin], root: URL) throws -> [String:String] {
             }
         }
         try collect(explicit ? sub : folder, [])
-        if mod.dataOnly && names.isEmpty && mod.trailers.isEmpty { throw LaunchError("\(mod.id): no loose data files") }
+        if mod.dataOnly && names.isEmpty && mod.trailers.isEmpty && mod.edits.isEmpty { throw LaunchError("\(mod.id): no loose data files") }
     }
     // The pinned source host uses a bounded 64 KiB cache stamp.
     let prefix = Bundle.main.executableURL!.resolvingSymlinksInPath().deletingLastPathComponent().path.utf8.count
@@ -313,7 +323,9 @@ func launch() throws {
     let mods = try resolve(names.compactMap { try plugin(root: root, id: $0, windows: windows) }, game: game)
     guard !mods.isEmpty else { throw LaunchError("No enabled plugins") }
     let overrides = windows ? try dataFiles(mods,root:root) : [:]
-    if !overrides.isEmpty {
+    let editCount = mods.reduce(0) { $0 + $1.edits.count }
+    guard editCount <= 256 else { throw LaunchError("Too many site edits") }
+    if !overrides.isEmpty || editCount > 0 {
         #if DTM_SOURCE_HOST || DTM_TEST_HOST
         guard macloader != nil else { throw LaunchError("Data overrides require the paired source host") }
         #else
@@ -333,7 +345,7 @@ func launch() throws {
     if checkOnly {
         let uuid = try nativeUUID(game)
         let mode = macloader != nil ? "macloader" : (adapter != nil ? "adapter" : "standalone")
-        print("Preflight only: arm64 \(uuid), mode=\(mode), manifests=\(mods.map(\.id).joined(separator: ",")) overrides=\(overrides.count)")
+        print("Preflight only: arm64 \(uuid), mode=\(mode), manifests=\(mods.map(\.id).joined(separator: ",")) overrides=\(overrides.count) edits=\(editCount)")
         return
     }
     // Do not inherit activation from the caller. Enable only requested events.

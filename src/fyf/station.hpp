@@ -28,6 +28,7 @@ struct Source {
     int (*send)(uintptr_t,int,std::string*)=nullptr;
 };
 inline Source source;
+void configureLabels(const std::string& labels);
 void configureTrailers(const std::string& list);
 enum class Action { bring, station, sendBack, relocate };
 struct Quote {

@@ -10,6 +10,16 @@ package-rc:
 macloader-source: all $(CATALOG_PORT) $(RENDER_PORT)
 	bash tools/build-source-host.sh "$(FYF_SOURCE)"
 
+.PHONY: test-pack-edit
+GAME_PACK ?= $(HOME)/Library/Application Support/Steam/steamapps/common/Dirt Town/data.pack
+test-pack-edit: verify-veilednet
+	@set -e; test -f "$(GAME_PACK)"; \
+	work=$$(mktemp -d "$$PWD/build/pack-test.XXXXXX"); trap 'rm -rf -- "$$work"' EXIT; \
+	git -C "$(FYF_SOURCE)" archive cef1545088307da676145b22593a00eaa743406b src include | tar -xf - -C "$$work"; \
+	xcrun --sdk macosx clang -I"$$work/include" -c "$$work/src/pack.c" -o "$$work/pack.o"; \
+	$(CXX) $(FLAGS) -I$(PORT) -framework Foundation -fobjc-arc tests/pack-edit.cpp src/fyf/overrides.mm "$$work/pack.o" -lz -o "$$work/test"; \
+	shasum -a 256 "$(GAME_PACK)" > "$$work/hash"; "$$work/test" "$(GAME_PACK)" "$$work"; shasum -a 256 -c "$$work/hash"
+
 check-macloader-source:
 	./build/dtm-source --check --macloader "$(CURDIR)/build/source-host/libdtmodloader.dylib" --root "$(CURDIR)/build" --windows-manifest machine_info rak_modsettings
 FYF_HEADERS := include/adapter.h include/world.h $(HEADERS) src/fyf/services.hpp bindings/macos/session.hpp bindings/macos/draw.hpp
@@ -46,9 +56,9 @@ $(FYF_TEST)/$(FYF_BRIDGE): src/fyf/bridge.cpp $(FYF_HEADERS) build/fyf-game
 	mkdir -p $(@D)
 	$(CXX) $(FYF_FLAGS) -DDTM_FIXTURE_UUID=\"$$(xcrun dwarfdump --uuid build/fyf-game | awk '{print $$2}')\" $< -o $@
 
-$(FYF_TEST)/host.dylib: tests/fyf-host.cpp src/fyf/services.hpp src/fyf/overrides.mm
+$(FYF_TEST)/host.dylib: tests/fyf-host.cpp src/fyf/services.hpp src/fyf/overrides.mm $(VEIL_INPUTS) $(VEIL)/src/manifest.cpp | verify-veilednet
 	mkdir -p $(@D)
-	$(CXX) $(FLAGS) -dynamiclib -fobjc-arc -framework Foundation $< src/fyf/overrides.mm -o $@
+	$(CXX) $(FLAGS) -I$(PORT) -dynamiclib -fobjc-arc -framework Foundation $< src/fyf/overrides.mm -o $@
 
 $(FYF_TEST)/hello.dylib: tests/fyf-plugin.cpp include/dtm_windows_entry.hpp $(HEADERS)
 	mkdir -p $(@D)

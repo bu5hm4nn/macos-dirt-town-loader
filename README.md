@@ -27,8 +27,9 @@ See the [changelog](CHANGELOG.md) for macOS fixes and the Windows release compar
 | [Developer hot reload](docs/SDK.md#developer-hot-reload) | Two live dylib swaps at the main menu, including `MLUnload`, settings persistence and an unchanged Windows Hello example. Disabled by default. Hooks require restart. |
 | Provider-only features | Four remaining SDK events and Luau registration lifetimes have fixture coverage. [Water tools](docs/macloader.md#water-tools-for-developers-opt-in-not-packaged) were verified on Flower Hill using a separate diagnostic VM, not the packaged runtime. |
 | [Loose data overrides](docs/SDK.md#windows-loose-data-packages) | Selected `override/` files, data-only folders and mixed mods. A live menu test opened a private pack containing the selected marker; the stock pack remained unchanged. |
+| [Windows text edits](docs/SDK.md#windows-text-edits) | `[[site_edit]]` uses the Windows edit loop. Tested with ordered overrides and an offline round trip on the public game pack. Not yet verified in gameplay. |
 | [F10 Spawner](docs/RELEASE.md#f10-spawner) | On foot in single player: Bring to me, At the station, Send back and Relocate. Earlier builds verified K8 delivery, return and relocation in-game. Paid nearby placement and dynamic excavator placement have fixture coverage only. |
-| Not available in the runtime | Permanent Remove, seated orders, arbitrary Windows `HookCall`, Win32 calls, extended game Luau, multiplayer authority, automatic ZIP discovery, structured data edits and vehicle driving controls. |
+| Not available in the runtime | Permanent Remove, seated orders, arbitrary Windows `HookCall`, Win32 calls, extended game Luau, multiplayer authority, automatic ZIP discovery, packaged site installation and vehicle driving controls. |
 
 Native plugins run with your account's permissions. Load only code you trust. This project is unofficial and is not affiliated with the game’s publisher.
 

@@ -277,6 +277,8 @@ extern "C" __attribute__((visibility("default"))) const DTMEngineAdapter* DTMAda
 #elif defined(DTM_SPAWNER)
         if (const auto* list=std::getenv("DTM_SPAWNER_TRAILERS")) station::configureTrailers(list);
         unsetenv("DTM_SPAWNER_TRAILERS");
+        if (const auto* labels=std::getenv("DTM_EDIT_LABELS")) station::configureLabels(labels);
+        unsetenv("DTM_EDIT_LABELS");
         station::source=station::resolve();
 #if defined(DTM_STATION_ORDERS) && defined(DTM_RENDER_BINDINGS)
         ml_log("DTM: integrated F10 + render runtime");
